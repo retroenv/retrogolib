@@ -54,7 +54,7 @@ import "github.com/retroenv/retrogolib/arch/cpu/cpu6502"
     │  ├─ sdl2                     SDL2 audio backend
     │  └─ sdl3                     SDL3 audio backend
     ├─ buildinfo                   release metadata reading and version formatting
-    ├─ cli                         command-line application helpers
+    ├─ cli                         subcommands, aliases, global flags, and positional arguments
     ├─ config                      configuration loading, parsing, and persistence
     ├─ gui                         CGO-free GUI rendering abstractions
     │  ├─ internal/framebuffer     frame-buffer helpers for GUI backends

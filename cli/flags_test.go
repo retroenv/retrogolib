@@ -583,3 +583,16 @@ func TestFlagSet_StructuredErrors(t *testing.T) {
 		assert.Equal(t, []string{"file"}, missingErr.Args)
 	})
 }
+
+func TestFlagSet_MissingRequiredPositionals(t *testing.T) {
+	var opts struct {
+		Input  string   `arg:"positional"`
+		Output string   `arg:"positional" required:"true"`
+		Files  []string `arg:"positional" required:"true"`
+	}
+	fs := NewFlagSet("test")
+	fs.AddPositional(&opts)
+
+	_, err := fs.Parse([]string{"input"})
+	assert.Equal(t, &MissingArgsError{Args: []string{"output", "files"}}, err)
+}

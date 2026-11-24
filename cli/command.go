@@ -4,17 +4,23 @@
 package cli
 
 import (
+	"errors"
+	"flag"
 	"fmt"
+	"io"
 	"os"
 	"sort"
+	"strings"
 )
 
 // Command represents a command with subcommands.
 type Command struct {
 	name        string
 	description string
-	subcommands map[string]*Subcommand
 	version     string
+
+	aliases     map[string]string
+	subcommands map[string]*Subcommand
 }
 
 // Subcommand represents a registered subcommand.
@@ -29,11 +35,22 @@ type Subcommand struct {
 // and returns an exit code.
 type SubcommandHandler func(args []string) int
 
+// ExecuteOptions specifies the global flags and streams for one execution.
+type ExecuteOptions struct {
+	// GlobalFlags must use flag.ContinueOnError.
+	GlobalFlags *flag.FlagSet
+
+	Diagnostics io.Writer
+	Output      io.Writer
+}
+
 // NewCommand creates a new Command with subcommands.
 func NewCommand(name, description string) *Command {
 	return &Command{
 		name:        name,
 		description: description,
+
+		aliases:     make(map[string]string),
 		subcommands: make(map[string]*Subcommand),
 	}
 }
@@ -47,6 +64,11 @@ func (cmd *Command) AddSubcommand(name, description string, handler SubcommandHa
 	}
 }
 
+// AddAlias adds an alternate name for a subcommand. Help lists the primary name.
+func (cmd *Command) AddAlias(alias, name string) {
+	cmd.aliases[alias] = name
+}
+
 // SetVersion sets the version string for --version flag.
 func (cmd *Command) SetVersion(version string) {
 	cmd.version = version
@@ -54,75 +76,163 @@ func (cmd *Command) SetVersion(version string) {
 
 // Execute routes to the appropriate subcommand and returns an exit code.
 func (cmd *Command) Execute(args []string) int {
-	if len(args) == 0 {
-		cmd.ShowUsage()
-		return 1
+	return cmd.ExecuteWithOptions(args, ExecuteOptions{})
+}
+
+// ExecuteWithOptions parses global flags before the subcommand and returns its exit code.
+// Nil streams use standard output and standard error.
+func (cmd *Command) ExecuteWithOptions(args []string, opts ExecuteOptions) int {
+	if opts.Output == nil {
+		opts.Output = os.Stdout
 	}
 
-	// Handle global flags.
-	switch args[0] {
-	case "--version", "-version":
-		if cmd.version != "" {
-			fmt.Println(cmd.version)
-		} else {
-			fmt.Println("version not set")
+	if opts.Diagnostics == nil {
+		opts.Diagnostics = os.Stderr
+	}
+
+	if len(args) > 0 && isVersionFlag(args[0]) {
+		return cmd.writeVersion(opts)
+	}
+
+	if flags := opts.GlobalFlags; flags != nil {
+		if flags.ErrorHandling() != flag.ContinueOnError {
+			_, _ = fmt.Fprintln(opts.Diagnostics, "global flags must use flag.ContinueOnError")
+			return 1
 		}
 
-		return 0
+		remaining, err := parseGlobalFlags(flags, args, opts.Diagnostics)
+		switch {
+		case errors.Is(err, flag.ErrHelp):
+			return cmd.showExecutionUsage(opts)
+		case err != nil:
+			return 1
+		}
 
-	case "--help", "-h", "help":
-		cmd.ShowUsage()
-		return 0
+		args = remaining
 	}
 
-	// Route to subcommand.
-	cmdName := args[0]
-	subcmd, exists := cmd.subcommands[cmdName]
-	if !exists {
-		fmt.Fprintf(os.Stderr, "Unknown subcommand: %s\n\n", cmdName)
-		cmd.ShowUsage()
+	if len(args) == 0 {
+		_ = cmd.showExecutionUsage(opts)
 		return 1
 	}
 
-	// Execute subcommand handler with remaining args.
+	switch args[0] {
+	case "--help", "-help", "-h", "help":
+		return cmd.showExecutionUsage(opts)
+	}
+
+	if isVersionFlag(args[0]) {
+		return cmd.writeVersion(opts)
+	}
+
+	name := args[0]
+	subcmd := cmd.subcommands[name]
+	if subcmd == nil {
+		subcmd = cmd.subcommands[cmd.aliases[name]]
+	}
+
+	if subcmd == nil {
+		_, _ = fmt.Fprintf(opts.Diagnostics, "Unknown subcommand: %s\n\n", name)
+		_ = cmd.showExecutionUsage(opts)
+		return 1
+	}
+
 	return subcmd.handler(args[1:])
 }
 
 // ShowUsage prints the main usage message with all subcommands.
 func (cmd *Command) ShowUsage() {
-	fmt.Printf("%s - %s\n\n", cmd.name, cmd.description)
-	fmt.Printf("Usage:\n")
-	fmt.Printf("  %s <subcommand> [options]\n\n", cmd.name)
+	_ = cmd.WriteUsage(os.Stdout, nil)
+}
 
-	if len(cmd.subcommands) > 0 {
-		fmt.Println("Subcommands:")
-
-		// Sort subcommands for consistent output.
-		names := make([]string, 0, len(cmd.subcommands))
-		for name := range cmd.subcommands {
-			names = append(names, name)
-		}
-
-		sort.Strings(names)
-
-		// Find max width for alignment.
-		maxWidth := 0
-		for _, name := range names {
-			maxWidth = max(maxWidth, len(name))
-		}
-
-		// Print subcommands.
-		for _, name := range names {
-			subcmd := cmd.subcommands[name]
-			fmt.Printf("  %-*s  %s\n", maxWidth, name, subcmd.description)
-		}
-
-		fmt.Println()
+// WriteUsage writes the command help to output. Pass nil if the command has no additional global flags.
+func (cmd *Command) WriteUsage(output io.Writer, globalFlags *flag.FlagSet) error {
+	var usage strings.Builder
+	fmt.Fprintf(&usage, "%s - %s\n\nUsage:\n", cmd.name, cmd.description)
+	globalOptions := ""
+	if globalFlags != nil {
+		globalOptions = " [global options]"
 	}
 
-	fmt.Println("Global Flags:")
-	fmt.Println("  --version     Show version information")
-	fmt.Println("  --help        Show this help message")
-	fmt.Println()
-	fmt.Printf("Run '%s <subcommand> --help' for subcommand-specific options.\n", cmd.name)
+	fmt.Fprintf(&usage, "  %s%s <subcommand> [options]\n\n", cmd.name, globalOptions)
+	cmd.writeSubcommands(&usage)
+
+	usage.WriteString("Global Flags:\n")
+	usage.WriteString("  --version     Show version information\n")
+	usage.WriteString("  --help        Show this help message\n")
+	if globalFlags != nil {
+		flags := *globalFlags
+		flags.SetOutput(&usage)
+		flags.PrintDefaults()
+	}
+
+	fmt.Fprintf(&usage, "\nRun '%s <subcommand> --help' for subcommand-specific options.\n", cmd.name)
+
+	if _, err := io.WriteString(output, usage.String()); err != nil {
+		return fmt.Errorf("writing usage: %w", err)
+	}
+	return nil
+}
+
+func (cmd *Command) writeSubcommands(usage *strings.Builder) {
+	if len(cmd.subcommands) == 0 {
+		return
+	}
+	usage.WriteString("Subcommands:\n")
+	names := make([]string, 0, len(cmd.subcommands))
+	maxWidth := 0
+	for name := range cmd.subcommands {
+		names = append(names, name)
+		maxWidth = max(maxWidth, len(name))
+	}
+
+	sort.Strings(names)
+	for _, name := range names {
+		fmt.Fprintf(usage, "  %-*s  %s\n", maxWidth, name, cmd.subcommands[name].description)
+	}
+
+	usage.WriteByte('\n')
+}
+
+func (cmd *Command) writeVersion(opts ExecuteOptions) int {
+	version := cmd.version
+	if version == "" {
+		version = "version not set"
+	}
+
+	if _, err := fmt.Fprintln(opts.Output, version); err != nil {
+		_, _ = fmt.Fprintln(opts.Diagnostics, err)
+		return 1
+	}
+
+	return 0
+}
+
+func (cmd *Command) showExecutionUsage(opts ExecuteOptions) int {
+	if err := cmd.WriteUsage(opts.Output, opts.GlobalFlags); err != nil {
+		_, _ = fmt.Fprintln(opts.Diagnostics, err)
+		return 1
+	}
+
+	return 0
+}
+
+func parseGlobalFlags(flags *flag.FlagSet, args []string, diagnostics io.Writer) ([]string, error) {
+	output := flags.Output()
+	usage := flags.Usage
+	defer func() {
+		flags.SetOutput(output)
+		flags.Usage = usage
+	}()
+	flags.SetOutput(diagnostics)
+	flags.Usage = func() {}
+	if err := flags.Parse(args); err != nil {
+		return nil, fmt.Errorf("parsing global flags: %w", err)
+	}
+
+	return flags.Args(), nil
+}
+
+func isVersionFlag(arg string) bool {
+	return arg == "--version" || arg == "-version"
 }

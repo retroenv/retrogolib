@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"flag"
 	"strings"
 	"testing"
 
@@ -112,6 +113,48 @@ func TestCommand_ShowUsage(t *testing.T) {
 	assert.Contains(t, output, "Global Flags:")
 	assert.Contains(t, output, "--version")
 	assert.Contains(t, output, "--help")
+}
+
+func TestCommand_ExecuteWithOptions(t *testing.T) {
+	cmd := NewCommand("test", "Test command")
+	flags := flag.NewFlagSet("test", flag.ContinueOnError)
+	port := flags.String("port", "", "serial port")
+	var output, diagnostics strings.Builder
+	opts := ExecuteOptions{
+		GlobalFlags: flags,
+
+		Diagnostics: &diagnostics,
+		Output:      &output,
+	}
+	cmd.AddSubcommand("list-files", "List files", func(args []string) int {
+		assert.Equal(t, "cart", *port)
+		assert.Equal(t, []string{"--path", "sd:/"}, args)
+		return 7
+	})
+	cmd.AddAlias("list_files", "list-files")
+
+	assert.Equal(t, 7, cmd.ExecuteWithOptions([]string{"--port", "cart", "list_files", "--path", "sd:/"}, opts))
+	assert.Equal(t, "", diagnostics.String())
+	assert.Equal(t, 0, cmd.ExecuteWithOptions([]string{"--port", "cart", "--help"}, opts))
+	assert.Contains(t, output.String(), "list-files")
+	assert.True(t, !strings.Contains(output.String(), "list_files"))
+	assert.Equal(t, 1, cmd.ExecuteWithOptions([]string{"--unknown"}, opts))
+	assert.Contains(t, diagnostics.String(), "flag provided but not defined")
+}
+
+func TestCommand_WriteUsage(t *testing.T) {
+	cmd := NewCommand("test", "Test command")
+	flags := flag.NewFlagSet("test", flag.ContinueOnError)
+	flags.String("port", "auto", "serial port")
+	var diagnostics, output strings.Builder
+	flags.SetOutput(&diagnostics)
+	assert.NoError(t, flags.Parse([]string{"--port", "custom"}))
+
+	assert.NoError(t, cmd.WriteUsage(&output, flags))
+	assert.Contains(t, output.String(), "test [global options] <subcommand> [options]")
+	assert.Contains(t, output.String(), "serial port (default \"auto\")")
+	assert.Equal(t, "", diagnostics.String())
+	assert.Equal(t, &diagnostics, flags.Output())
 }
 
 func TestCommand_SubcommandOrder(t *testing.T) {
@@ -291,4 +334,17 @@ func TestCommand_SubcommandWithOnlyFlags(t *testing.T) {
 
 	assert.Equal(t, 0, exitCode)
 	assert.Empty(t, receivedArgs)
+}
+
+func TestCommand_ExecuteRejectsPanicOnError(t *testing.T) {
+	cmd := NewCommand("test", "Test command")
+	var diagnostics strings.Builder
+	opts := ExecuteOptions{
+		GlobalFlags: flag.NewFlagSet("test", flag.PanicOnError),
+
+		Diagnostics: &diagnostics,
+	}
+
+	assert.Equal(t, 1, cmd.ExecuteWithOptions([]string{"--unknown"}, opts))
+	assert.Contains(t, diagnostics.String(), "flag.ContinueOnError")
 }

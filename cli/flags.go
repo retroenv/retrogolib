@@ -355,39 +355,20 @@ func (fs *FlagSet) validateRequired() error {
 func (fs *FlagSet) assignPositional(args []string) ([]string, error) {
 	var missing []string
 
-	for i, pos := range fs.positional {
-		if pos.info.Variadic {
-			// Variadic argument consumes all remaining args.
-			if p, ok := pos.ptr.(*[]string); ok {
-				*p = args
-				args = nil
-			}
+	for _, pos := range fs.positional {
+		if len(args) == 0 && pos.info.Required {
+			missing = append(missing, pos.info.Name)
+		}
 
+		if pos.info.Variadic {
+			*pos.ptr.(*[]string) = args
+			args = nil
 			break
 		}
 
-		if len(args) == 0 {
-			// No more arguments available.
-			if pos.info.Required {
-				missing = append(missing, pos.info.Name)
-			}
-
-			continue
-		}
-
-		// Assign the next argument.
-		if p, ok := pos.ptr.(*string); ok {
-			*p = args[0]
+		if len(args) > 0 {
+			*pos.ptr.(*string) = args[0]
 			args = args[1:]
-		}
-
-		// Check remaining required positional args.
-		if len(args) == 0 {
-			for j := i + 1; j < len(fs.positional); j++ {
-				if fs.positional[j].info.Required && !fs.positional[j].info.Variadic {
-					missing = append(missing, fs.positional[j].info.Name)
-				}
-			}
 		}
 	}
 
