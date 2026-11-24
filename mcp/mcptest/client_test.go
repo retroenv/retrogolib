@@ -23,7 +23,7 @@ func newTestServer(t *testing.T) *mcp.Server {
 		Version: "1.2.3",
 	})
 
-	assert.NoError(t, mcp.AddTool(server, mcp.Tool{
+	assert.NoError(t, mcp.AddTypedTool(server, mcp.Tool{
 		Name:        "add",
 		Description: "Add two integers.",
 	},

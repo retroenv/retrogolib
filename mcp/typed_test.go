@@ -21,7 +21,7 @@ func addHandler(_ context.Context, _ ToolRequest, in addArgs) (int, error) {
 
 func TestAddToolTyped(t *testing.T) {
 	s := newTestServer(t)
-	assert.NoError(t, AddTool(s, Tool{
+	assert.NoError(t, AddTypedTool(s, Tool{
 		Name:        "add",
 		Description: "Add two integers.",
 	}, addHandler))
@@ -37,7 +37,7 @@ func TestAddToolTyped(t *testing.T) {
 
 func TestAddToolTypedGeneratedSchema(t *testing.T) {
 	s := newTestServer(t)
-	assert.NoError(t, AddTool(s, Tool{
+	assert.NoError(t, AddTypedTool(s, Tool{
 		Name:        "add",
 		Description: "Add two integers.",
 	}, addHandler))
@@ -65,7 +65,7 @@ func TestAddToolTypedGeneratedSchema(t *testing.T) {
 func TestAddToolTypedProvidedSchema(t *testing.T) {
 	s := newTestServer(t)
 	provided := json.RawMessage(`{"type":"object"}`)
-	assert.NoError(t, AddTool(s, Tool{
+	assert.NoError(t, AddTypedTool(s, Tool{
 		Name:        "add",
 		InputSchema: provided,
 	}, addHandler))
@@ -88,7 +88,7 @@ func TestAddToolTypedProvidedSchema(t *testing.T) {
 
 func TestAddToolTypedInvalidArguments(t *testing.T) {
 	s := newTestServer(t)
-	assert.NoError(t, AddTool(s, Tool{
+	assert.NoError(t, AddTypedTool(s, Tool{
 		Name: "add",
 	}, addHandler))
 
@@ -103,7 +103,7 @@ func TestAddToolTypedInvalidArguments(t *testing.T) {
 func TestAddToolTypedMissingRequiredArgument(t *testing.T) {
 	s := newTestServer(t)
 	called := false
-	assert.NoError(t, AddTool(s, Tool{Name: "add"}, func(_ context.Context, _ ToolRequest, in addArgs) (int, error) {
+	assert.NoError(t, AddTypedTool(s, Tool{Name: "add"}, func(_ context.Context, _ ToolRequest, in addArgs) (int, error) {
 		called = true
 		return in.A + in.B, nil
 	}))
@@ -117,7 +117,7 @@ func TestAddToolTypedMissingRequiredArgument(t *testing.T) {
 
 func TestAddToolTypedUnknownField(t *testing.T) {
 	s := newTestServer(t)
-	assert.NoError(t, AddTool(s, Tool{
+	assert.NoError(t, AddTypedTool(s, Tool{
 		Name: "add",
 	}, addHandler))
 
@@ -130,7 +130,7 @@ func TestAddToolTypedUnknownField(t *testing.T) {
 
 func TestAddToolTypedHandlerError(t *testing.T) {
 	s := newTestServer(t)
-	err := AddTool(s, Tool{Name: "fail"}, func(_ context.Context, _ ToolRequest, _ addArgs) (int, error) {
+	err := AddTypedTool(s, Tool{Name: "fail"}, func(_ context.Context, _ ToolRequest, _ addArgs) (int, error) {
 		return 0, errors.New("not available")
 	})
 	assert.NoError(t, err)
@@ -145,7 +145,7 @@ func TestAddToolTypedHandlerError(t *testing.T) {
 
 func TestAddToolTypedInvalidSchemaType(t *testing.T) {
 	s := newTestServer(t)
-	err := AddTool(s, Tool{
+	err := AddTypedTool(s, Tool{
 		Name: "bad",
 	}, func(_ context.Context, _ ToolRequest, _ map[int]string) (string, error) {
 		return "", nil
@@ -155,17 +155,17 @@ func TestAddToolTypedInvalidSchemaType(t *testing.T) {
 
 func TestAddToolDuplicate(t *testing.T) {
 	s := newTestServer(t)
-	assert.NoError(t, s.AddTool(Tool{
+	assert.NoError(t, s.AddRawTool(Tool{
 		Name: "dup",
 	}, echoHandler))
-	assert.ErrorIs(t, s.AddTool(Tool{
+	assert.ErrorIs(t, s.AddRawTool(Tool{
 		Name: "dup",
 	}, echoHandler), ErrDuplicateTool)
 }
 
 func TestAddToolEmptyName(t *testing.T) {
 	s := newTestServer(t)
-	assert.ErrorIs(t, s.AddTool(Tool{}, echoHandler), ErrEmptyName)
+	assert.ErrorIs(t, s.AddRawTool(Tool{}, echoHandler), ErrEmptyName)
 }
 
 func TestAddToolTypedQuotedFields(t *testing.T) {
@@ -178,7 +178,7 @@ func TestAddToolTypedQuotedFields(t *testing.T) {
 	}
 	s := newTestServer(t)
 	calls := 0
-	assert.NoError(t, AddTool(s, Tool{Name: "quoted"}, func(_ context.Context, _ ToolRequest, in args) (int, error) {
+	assert.NoError(t, AddTypedTool(s, Tool{Name: "quoted"}, func(_ context.Context, _ ToolRequest, in args) (int, error) {
 		calls++
 		assert.Equal(t, 42, in.Count)
 		assert.True(t, in.Enabled)
@@ -220,7 +220,7 @@ func TestAddToolTypedCustomSchemaPrecision(t *testing.T) {
 	}
 	s := newTestServer(t)
 	calls := 0
-	assert.NoError(t, AddTool(s, Tool{Name: "exact"}, func(_ context.Context, _ ToolRequest, in args) (uint64, error) {
+	assert.NoError(t, AddTypedTool(s, Tool{Name: "exact"}, func(_ context.Context, _ ToolRequest, in args) (uint64, error) {
 		calls++
 		assert.Equal(t, uint64(9007199254740993), uint64(in.Value))
 		return uint64(in.Value), nil
@@ -252,7 +252,7 @@ func TestAddToolTypedShadowedField(t *testing.T) {
 		Count int `json:"count"`
 	}
 	s := newTestServer(t)
-	assert.NoError(t, AddTool(s, Tool{Name: "shadow"}, func(_ context.Context, _ ToolRequest, in args) (int, error) {
+	assert.NoError(t, AddTypedTool(s, Tool{Name: "shadow"}, func(_ context.Context, _ ToolRequest, in args) (int, error) {
 		assert.Equal(t, "", in.Base.Count)
 		return in.Count, nil
 	}))
@@ -260,4 +260,50 @@ func TestAddToolTypedShadowedField(t *testing.T) {
 	assert.Len(t, lines, 1)
 	assert.Contains(t, lines[0], `"structuredContent":42`)
 	assert.Contains(t, lines[0], `"isError":false`)
+}
+
+func TestTypedFailureStage(t *testing.T) {
+	s := newTestServer(t)
+	opts := TypedToolOptions[int]{
+		Failure: func(_ context.Context, stage ToolFailureStage, _ error) *ToolResult {
+			return Errorf("%s", stage)
+		},
+	}
+	handler := func(_ context.Context, _ ToolRequest, _ addArgs) (int, error) {
+		return 0, ErrEmptyName
+	}
+	assert.NoError(t, AddTypedTool(s, Tool{Name: "add"}, handler, opts))
+	for _, test := range []struct {
+		args  string
+		stage ToolFailureStage
+	}{
+		{args: `{"a":false,"b":0}`, stage: ToolFailureInput},
+		{args: `{"a":1,"b":2}`, stage: ToolFailureHandler},
+	} {
+		result, err := s.CallTool(t.Context(), "add", ToolRequest{Arguments: json.RawMessage(test.args)})
+		assert.NoError(t, err)
+		assert.True(t, result.IsError)
+		assert.Equal(t, string(test.stage), result.Content[0].Text)
+	}
+}
+
+func TestAddTypedResultTool(t *testing.T) {
+	s := newTestServer(t)
+	assert.NoError(t, AddTypedResultTool(s, Tool{
+		Name:         "custom",
+		OutputSchema: json.RawMessage(`{"type":"integer"}`),
+	}, func(_ context.Context, _ ToolRequest, in addArgs) (*ToolResult, error) {
+		return &ToolResult{
+			StructuredContent: in.A + in.B,
+			Content:           []Content{Text("custom result")},
+		}, nil
+	}, TypedResultOptions{}))
+
+	result, err := s.CallTool(t.Context(), "custom", ToolRequest{
+		Arguments: json.RawMessage(`{"a":2,"b":3}`),
+	})
+	assert.NoError(t, err)
+	assert.False(t, result.IsError)
+	assert.Equal(t, []Content{Text("custom result")}, result.Content)
+	assert.Equal(t, json.RawMessage(`5`), result.StructuredContent)
 }

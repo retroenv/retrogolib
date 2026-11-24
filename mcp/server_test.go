@@ -7,8 +7,11 @@ import (
 	"errors"
 	"io"
 	"math"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/retroenv/retrogolib/assert"
 	"github.com/retroenv/retrogolib/log"
@@ -36,7 +39,7 @@ func runServe(t *testing.T, s *Server, input string) []string {
 	t.Helper()
 
 	var out bytes.Buffer
-	err := s.Serve(t.Context(), strings.NewReader(input), &out)
+	err := s.Serve(t.Context(), io.NopCloser(strings.NewReader(input)), &out)
 	assert.NoError(t, err)
 
 	text := strings.TrimSpace(out.String())
@@ -74,7 +77,7 @@ func TestDiscover(t *testing.T) {
 
 func TestDiscoverCapabilities(t *testing.T) {
 	s := newTestServer(t)
-	assert.NoError(t, s.AddTool(Tool{Name: "t"}, echoHandler))
+	assert.NoError(t, s.AddRawTool(Tool{Name: "t"}, echoHandler))
 	assert.NoError(t, s.AddResource(Resource{
 		URI:  "mem://r",
 		Name: "r",
@@ -164,7 +167,7 @@ func promptHandler(_ context.Context, _ map[string]string) (*PromptResult, error
 
 func TestToolCallSuccess(t *testing.T) {
 	s := newTestServer(t)
-	assert.NoError(t, s.AddTool(Tool{
+	assert.NoError(t, s.AddRawTool(Tool{
 		Name:        "echo",
 		Description: "Echo arguments.",
 	}, echoHandler))
@@ -180,7 +183,7 @@ func TestToolCallSuccess(t *testing.T) {
 
 func TestToolIsError(t *testing.T) {
 	s := newTestServer(t)
-	assert.NoError(t, s.AddTool(Tool{Name: "fail"}, func(_ context.Context, _ ToolRequest) (*ToolResult, error) {
+	assert.NoError(t, s.AddRawTool(Tool{Name: "fail"}, func(_ context.Context, _ ToolRequest) (*ToolResult, error) {
 		return Errorf("something went wrong: %d", 42), nil
 	}))
 
@@ -195,7 +198,7 @@ func TestToolIsError(t *testing.T) {
 
 func TestToolHandlerError(t *testing.T) {
 	s := newTestServer(t)
-	assert.NoError(t, s.AddTool(Tool{Name: "boom"}, func(_ context.Context, _ ToolRequest) (*ToolResult, error) {
+	assert.NoError(t, s.AddRawTool(Tool{Name: "boom"}, func(_ context.Context, _ ToolRequest) (*ToolResult, error) {
 		return nil, errors.New("boom")
 	}))
 
@@ -210,7 +213,7 @@ func TestToolHandlerError(t *testing.T) {
 
 func TestToolHandlerPanic(t *testing.T) {
 	s := newTestServer(t)
-	assert.NoError(t, s.AddTool(Tool{Name: "panic"}, func(_ context.Context, _ ToolRequest) (*ToolResult, error) {
+	assert.NoError(t, s.AddRawTool(Tool{Name: "panic"}, func(_ context.Context, _ ToolRequest) (*ToolResult, error) {
 		panic("kaboom")
 	}))
 
@@ -246,14 +249,18 @@ func TestCancellation(t *testing.T) {
 	s := newTestServer(t)
 
 	cancelled := make(chan struct{})
-	assert.NoError(t, s.AddTool(Tool{Name: "block"}, func(ctx context.Context, _ ToolRequest) (*ToolResult, error) {
-		<-ctx.Done()
+	assert.NoError(t, s.AddRawTool(Tool{Name: "block"}, func(ctx context.Context, _ ToolRequest) (*ToolResult, error) {
+		select {
+		case <-ctx.Done():
+		case <-time.After(time.Second):
+			return nil, errors.New("request did not receive cancellation")
+		}
 		close(cancelled)
 		return nil, ctx.Err()
 	}))
 
-	input := request(`1`, methodToolsCall, metaParams(`"name":"block"`)) + "\n" +
-		`{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}` + "\n"
+	input := request(`"one"`, methodToolsCall, metaParams(`"name":"block"`)) + "\n" +
+		`{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":"\u006fne"}}` + "\n"
 	lines := runServe(t, s, input)
 
 	assert.Empty(t, lines)
@@ -266,7 +273,8 @@ func TestCancellation(t *testing.T) {
 
 func TestOversizedLine(t *testing.T) {
 	s := New(log.NewTestLogger(t), Options{
-		Name:           serverName,
+		Name: serverName,
+
 		MaxMessageSize: 256,
 	})
 
@@ -284,7 +292,7 @@ func TestDuplicateInFlightID(t *testing.T) {
 	s := newTestServer(t)
 
 	release := make(chan struct{})
-	assert.NoError(t, s.AddTool(Tool{Name: "block"}, func(_ context.Context, _ ToolRequest) (*ToolResult, error) {
+	assert.NoError(t, s.AddRawTool(Tool{Name: "block"}, func(_ context.Context, _ ToolRequest) (*ToolResult, error) {
 		<-release
 		return &ToolResult{Content: []Content{Text("done")}}, nil
 	}))
@@ -322,7 +330,7 @@ func (l *lineWriter) Write(p []byte) (int, error) {
 
 func TestResultEncodingFailure(t *testing.T) {
 	s := newTestServer(t)
-	assert.NoError(t, s.AddTool(Tool{Name: "nan"}, func(_ context.Context, _ ToolRequest) (*ToolResult, error) {
+	assert.NoError(t, s.AddRawTool(Tool{Name: "nan"}, func(_ context.Context, _ ToolRequest) (*ToolResult, error) {
 		return &ToolResult{StructuredContent: math.NaN()}, nil
 	}))
 
@@ -335,7 +343,7 @@ func TestResultEncodingFailure(t *testing.T) {
 
 func TestToolDefaultInputSchema(t *testing.T) {
 	s := newTestServer(t)
-	assert.NoError(t, s.AddTool(Tool{Name: "plain"}, echoHandler))
+	assert.NoError(t, s.AddRawTool(Tool{Name: "plain"}, echoHandler))
 
 	input := request(`1`, methodToolsList, metaParams(""))
 	lines := runServe(t, s, input+"\n")
@@ -369,7 +377,7 @@ func TestAddToolInvalidSchema(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			s := newTestServer(t)
-			err := s.AddTool(Tool{
+			err := s.AddRawTool(Tool{
 				Name:         "bad",
 				InputSchema:  []byte(tt.input),
 				OutputSchema: []byte(tt.output),
@@ -496,4 +504,152 @@ func TestBlankLinesIgnored(t *testing.T) {
 
 	assert.Len(t, lines, 1)
 	assert.Contains(t, lines[0], `"resultType":"complete"`)
+}
+
+func TestCallTool(t *testing.T) {
+	s := newTestServer(t)
+	var report func(float64, float64, string)
+	calls := 0
+	assert.NoError(t, AddTypedTool(s, Tool{Name: "add"}, func(ctx context.Context, req ToolRequest, in addArgs) (int, error) {
+		calls++
+		report = req.Progress
+		report(1, 1, "done")
+		return addHandler(ctx, req, in)
+	}))
+
+	updates := 0
+	result, err := s.CallTool(t.Context(), "add", ToolRequest{
+		Arguments: json.RawMessage(`{"a":2,"b":3}`),
+		Progress: func(current, total float64, message string) {
+			updates++
+			assert.Equal(t, float64(1), current)
+			assert.Equal(t, float64(1), total)
+			assert.Equal(t, "done", message)
+		},
+	})
+	assert.NoError(t, err)
+	assert.Equal(t, false, result.IsError)
+	assert.Equal(t, "5", result.Content[0].Text)
+	report(1, 1, "late")
+	assert.Equal(t, 1, updates)
+
+	result, err = s.CallTool(t.Context(), "add", ToolRequest{Arguments: json.RawMessage(`{"a":"two","b":3}`)})
+	assert.NoError(t, err)
+	assert.Equal(t, true, result.IsError)
+	assert.Equal(t, 1, calls)
+
+	_, err = s.CallTool(t.Context(), "missing", ToolRequest{})
+	assert.Equal(t, "Unknown tool: missing", err.Error())
+}
+
+func TestToolsCopiesDefinitions(t *testing.T) {
+	s := newTestServer(t)
+	hint := true
+	definition := Tool{
+		Name:         "first",
+		InputSchema:  json.RawMessage(`{"type":"object"}`),
+		OutputSchema: json.RawMessage(`{"type":"object"}`),
+		Annotations: &ToolAnnotations{
+			Title:           "Original",
+			DestructiveHint: &hint,
+			OpenWorldHint:   &hint,
+		},
+	}
+	assert.NoError(t, s.AddRawTool(definition, echoHandler))
+	assert.NoError(t, s.AddRawTool(Tool{Name: "second"}, echoHandler))
+
+	definition.InputSchema[0] = '!'
+	definition.Annotations.Title = "Changed"
+	hint = false
+	tools := s.Tools()
+	tools[0].OutputSchema[0] = '!'
+	*tools[0].Annotations.OpenWorldHint = false
+
+	tools = s.Tools()
+	assert.Equal(t, "first", tools[0].Name)
+	assert.Equal(t, "second", tools[1].Name)
+	assert.Equal(t, `{"type":"object"}`, string(tools[0].InputSchema))
+	assert.Equal(t, `{"type":"object"}`, string(tools[0].OutputSchema))
+	assert.Equal(t, "Original", tools[0].Annotations.Title)
+	assert.Equal(t, true, *tools[0].Annotations.DestructiveHint)
+	assert.Equal(t, true, *tools[0].Annotations.OpenWorldHint)
+}
+
+func TestStdioRequestRateRefill(t *testing.T) {
+	s := New(nil, Options{StdioRequestsPerSecond: 2})
+	start := time.Now()
+	conn := connection{
+		server: s,
+
+		lastRequest:   start,
+		requestTokens: 2,
+	}
+	assert.Equal(t, true, conn.allowRequest(start))
+	assert.Equal(t, true, conn.allowRequest(start))
+	assert.Equal(t, false, conn.allowRequest(start))
+	assert.Equal(t, false, conn.allowRequest(start.Add(250*time.Millisecond)))
+	assert.Equal(t, true, conn.allowRequest(start.Add(500*time.Millisecond)))
+	assert.Equal(t, false, conn.allowRequest(start.Add(500*time.Millisecond)))
+}
+
+func TestRequestKeys(t *testing.T) {
+	assert.Equal(t, requestKey(json.RawMessage(`"one"`)), requestKey(json.RawMessage(`"\u006fne"`)))
+	assert.Equal(t, "s:1", requestKey(json.RawMessage(`"1"`)))
+	assert.Equal(t, "n:1", requestKey(json.RawMessage(`1`)))
+	assert.Equal(t, "", requestKey(json.RawMessage(`null`)))
+}
+
+func TestStdioRateLimitedRequest(t *testing.T) {
+	s := newTestServer(t)
+	s.opts.StdioRequestsPerSecond = 1
+	var calls atomic.Int32
+	assert.NoError(t, s.AddRawTool(Tool{Name: "echo"}, func(ctx context.Context, req ToolRequest) (*ToolResult, error) {
+		calls.Add(1)
+		return echoHandler(ctx, req)
+	}))
+
+	params := metaParams(`"name":"echo","arguments":{}`)
+	input := request("1", methodToolsCall, params) + "\n" + request("2", methodToolsCall, params)
+	lines := runServe(t, s, input)
+	assert.Len(t, lines, 2)
+	assert.Equal(t, int32(1), calls.Load())
+	assert.True(t, slices.Contains(lines,
+		`{"jsonrpc":"2.0","id":2,"error":{"code":-32023,"message":"request rate limit exceeded"}}`))
+}
+
+func TestStdioShortWrite(t *testing.T) {
+	s := newTestServer(t)
+	input := request("1", methodDiscover, metaParams(""))
+	err := s.Serve(t.Context(), io.NopCloser(strings.NewReader(input)), shortWriter{})
+	assert.ErrorIs(t, err, io.ErrShortWrite)
+}
+
+type shortWriter struct{}
+
+func (shortWriter) Write(p []byte) (int, error) {
+	return len(p) - 1, nil
+}
+
+func TestRawToolEnforcesSchemas(t *testing.T) {
+	s := newTestServer(t)
+	calls := 0
+	assert.NoError(t, s.AddRawTool(Tool{
+		Name:         "checked",
+		InputSchema:  json.RawMessage(`{"type":"object","required":["value"]}`),
+		OutputSchema: json.RawMessage(`{"type":"integer"}`),
+	}, func(_ context.Context, _ ToolRequest) (*ToolResult, error) {
+		calls++
+		return &ToolResult{StructuredContent: json.RawMessage(`"wrong type"`)}, nil
+	}))
+
+	result, err := s.CallTool(t.Context(), "checked", ToolRequest{})
+	assert.NoError(t, err)
+	assert.True(t, result.IsError)
+	assert.Equal(t, 0, calls)
+
+	body := request("1", methodToolsCall, metaParams(`"name":"checked","arguments":{"value":1}`))
+	lines := runServe(t, s, body)
+	assert.Len(t, lines, 1)
+	assert.Contains(t, lines[0], "result does not match its schema")
+	assert.Equal(t, 1, calls)
 }

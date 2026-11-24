@@ -26,7 +26,7 @@ func echoUnsupportedPattern(_ context.Context, _ ToolRequest, in unsupportedPatt
 
 func TestGeneratedToolRejectsUnsupportedKeywordAtRegistration(t *testing.T) {
 	server := newTestServer(t)
-	err := AddTool(server, Tool{Name: "unsupported_pattern"}, echoUnsupportedPattern)
+	err := AddTypedTool(server, Tool{Name: "unsupported_pattern"}, echoUnsupportedPattern)
 	assert.ErrorIs(t, err, jsonschema.ErrInvalidSchema)
 }
 

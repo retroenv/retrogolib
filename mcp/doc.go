@@ -5,6 +5,7 @@
 //
 // The stdio transport runs with Serve. The client sends one JSON-RPC message
 // per line on standard input, and the server answers on standard output.
+// Serve closes its input. Close must interrupt a pending read.
 //
 //	srv := mcp.New(logger, mcp.Options{
 //		Name:    "example",
@@ -14,7 +15,7 @@
 //	type greetArgs struct {
 //		Name string `json:"name" description:"Name of the person."`
 //	}
-//	err := mcp.AddTool(srv, mcp.Tool{
+//	err := mcp.AddTypedTool(srv, mcp.Tool{
 //		Name:        "greet",
 //		Description: "Greet a person by name.",
 //	}, func(ctx context.Context, req mcp.ToolRequest, in greetArgs) (string, error) {
@@ -25,7 +26,7 @@
 //	}
 //	return srv.Serve(ctx, os.Stdin, os.Stdout)
 //
-// AddTool checks arguments against a supplied or generated input schema.
+// AddTypedTool checks arguments against a supplied or generated input schema.
 // A supplied output schema is checked on each successful result. Set
 // TypedToolOptions.GenerateOutputSchema to generate an object result schema
 // with OutputSchemaFor. Output schemas allow null for nil fields, slices,
@@ -38,9 +39,11 @@
 // after the complete result is built. Handlers and callbacks must be safe
 // for concurrent use.
 //
-// Server.AddTool registers handlers that receive raw JSON. Use CompileSchema
-// to validate raw calls and results. See package jsonschema for supported
-// keywords and limits.
+// Server.AddRawTool registers handlers that receive raw JSON.
+// AddTypedResultTool registers handlers that decode typed input and build a
+// ToolResult. All tool calls check the registered input schema. Successful tool
+// results must match the output schema if one is set. See package jsonschema
+// for supported keywords and limits.
 //
 // The streamable HTTP transport runs with Handler. Both transports share the
 // same Server, so one registration serves both.

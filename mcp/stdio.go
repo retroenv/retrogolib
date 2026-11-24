@@ -10,6 +10,7 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/retroenv/retrogolib/log"
 )
@@ -18,40 +19,63 @@ import (
 // to w. stdout carries MCP messages only, so callers must log to stderr.
 // It returns when r reaches EOF, after the in-flight handlers have stopped.
 // A message that exceeds MaxMessageSize gets an error response, and Serve
-// then continues with the next line. The cancellation of ctx stops the
-// in-flight handlers, but it does not stop a read that blocks on r.
-func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
+// then continues with the next line. Serve owns and closes r. Close must
+// interrupt a pending read. Cancellation or a response write failure
+// closes r to stop the read loop.
+func (s *Server) Serve(ctx context.Context, r io.ReadCloser, w io.Writer) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
+	closeInput := sync.OnceValue(r.Close)
+	stopClose := context.AfterFunc(ctx, func() {
+		_ = closeInput()
+	})
+	defer stopClose()
+
 	conn := &connection{
-		server:   s,
-		w:        w,
+		cancel: cancel,
+		server: s,
+
+		w: w,
+
 		inflight: map[string]context.CancelFunc{},
+
+		lastRequest:   time.Now(),
+		requestTokens: float64(s.opts.StdioRequestsPerSecond),
 	}
 
 	var wg sync.WaitGroup
-	defer func() {
-		if s.opts.CancelOnEOF {
-			cancel()
-		}
+	readErr := s.readRequests(ctx, conn, &wg, r)
+	if ctx.Err() != nil && errors.Is(readErr, ctx.Err()) {
+		readErr = nil
+	}
 
-		wg.Wait()
-	}()
+	if readErr != nil || s.opts.CancelOnEOF {
+		cancel()
+	}
 
+	wg.Wait()
+
+	return errors.Join(conn.writeErr, readErr, closeInput())
+}
+
+func (s *Server) readRequests(ctx context.Context, conn *connection, wg *sync.WaitGroup, r io.Reader) error {
 	reader := bufio.NewReaderSize(r, 64<<10)
-	for {
+	for ctx.Err() == nil {
 		line, err := readLine(reader, s.opts.MaxMessageSize)
+		if cancelErr := ctx.Err(); cancelErr != nil {
+			return fmt.Errorf("reading input: %w", cancelErr)
+		}
 		if err != nil {
 			if errors.Is(err, io.EOF) {
 				if len(line) > 0 {
-					s.handleMessage(ctx, conn, &wg, line)
+					s.handleMessage(ctx, conn, wg, line)
 				}
 
 				return nil
 			}
 			if errors.Is(err, ErrMessageTooLarge) {
-				conn.writeError(ctx, nil, &Error{
+				conn.reject(ctx, nil, "message_too_large", Error{
 					Code:    CodeInvalidRequest,
 					Message: "message too large",
 				})
@@ -60,8 +84,10 @@ func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 			return fmt.Errorf("reading input: %w", err)
 		}
 
-		s.handleMessage(ctx, conn, &wg, line)
+		s.handleMessage(ctx, conn, wg, line)
 	}
+
+	return nil
 }
 
 // handleMessage processes one JSON-RPC message line.
@@ -93,58 +119,98 @@ func (s *Server) handleMessage(ctx context.Context, conn *connection, wg *sync.W
 
 		return
 	}
-	if !conn.server.tryAcquireRequest() {
-		conn.writeError(ctx, msg.ID, &Error{
-			Code:    CodeInternal,
-			Message: "server busy: maximum concurrent requests reached",
+	s.admitRequest(ctx, conn, wg, msg)
+}
+
+func (s *Server) admitRequest(ctx context.Context, conn *connection, wg *sync.WaitGroup, msg message) {
+	key := requestKey(msg.ID)
+	allowed := conn.allowRequest(time.Now())
+	if conn.hasInFlight(key) {
+		conn.reject(ctx, nil, "duplicate_request", Error{
+			Code:    CodeInvalidRequest,
+			Message: "Invalid Request: id is in use by a request in progress",
 		})
+		return
+	}
+	reason, rejection := s.requestRejection(allowed)
+	if rejection != nil {
+		conn.reject(ctx, msg.ID, reason, *rejection)
+
 		return
 	}
 
 	reqCtx, cancelReq := context.WithCancel(ctx)
-	if !conn.track(string(msg.ID), cancelReq) {
-		cancelReq()
-		conn.server.releaseRequest()
-		conn.writeError(ctx, nil, &Error{
-			Code:    CodeInvalidRequest,
-			Message: "Invalid Request: id is in use by a request in progress",
-		})
-
-		return
-	}
-
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	conn.track(key, cancelReq)
+	wg.Go(func() {
 		defer conn.server.releaseRequest()
 		defer cancelReq()
-		defer conn.untrack(string(msg.ID))
+		defer conn.untrack(key)
 		s.dispatch(reqCtx, conn, msg)
-	}()
+	})
+}
+
+func (s *Server) requestRejection(allowed bool) (string, *Error) {
+	if !s.tryAcquireRequest() {
+		return "server_busy", &Error{
+			Code:    CodeInternal,
+			Message: "server busy: maximum concurrent requests reached",
+		}
+	}
+	if !allowed {
+		s.releaseRequest()
+		return "rate_limited", &Error{
+			Code:    CodeRateLimited,
+			Message: "request rate limit exceeded",
+		}
+	}
+	return "", nil
 }
 
 // connection carries the per-connection state of the stdio transport.
 type connection struct {
+	cancel context.CancelFunc
 	server *Server
-	w      io.Writer
 
+	w        io.Writer
+	writeErr error
 	writeMu  sync.Mutex
+
 	cancelMu sync.Mutex
 	inflight map[string]context.CancelFunc
+
+	lastRequest   time.Time
+	requestTokens float64
 }
 
-// track registers the cancellation function of an in-flight request. It
-// returns false when a request with the same id is in progress.
-func (c *connection) track(id string, cancel context.CancelFunc) bool {
+func (c *connection) allowRequest(now time.Time) bool {
+	rate := float64(c.server.opts.StdioRequestsPerSecond)
+	if rate <= 0 {
+		return true
+	}
+	c.requestTokens = min(rate, c.requestTokens+now.Sub(c.lastRequest).Seconds()*rate)
+	c.lastRequest = now
+	if c.requestTokens < 1 {
+		return false
+	}
+	c.requestTokens--
+
+	return true
+}
+
+func (c *connection) hasInFlight(id string) bool {
 	c.cancelMu.Lock()
 	defer c.cancelMu.Unlock()
 
-	if _, ok := c.inflight[id]; ok {
-		return false
-	}
-	c.inflight[id] = cancel
+	_, ok := c.inflight[id]
 
-	return true
+	return ok
+}
+
+// track registers a request after the read loop accepts it.
+func (c *connection) track(id string, cancel context.CancelFunc) {
+	c.cancelMu.Lock()
+	c.inflight[id] = cancel
+	c.cancelMu.Unlock()
 }
 
 // untrack removes the cancellation entry of a finished request.
@@ -166,7 +232,7 @@ func (c *connection) cancelRequest(ctx context.Context, params json.RawMessage) 
 	}
 
 	c.cancelMu.Lock()
-	cancel, ok := c.inflight[string(body.RequestID)]
+	cancel, ok := c.inflight[requestKey(body.RequestID)]
 	c.cancelMu.Unlock()
 
 	if ok {
@@ -247,9 +313,37 @@ func (c *connection) writeLine(ctx context.Context, data []byte) {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
 
-	if _, err := c.w.Write(append(data, '\n')); err != nil {
+	if c.writeErr != nil {
+		return
+	}
+	data = append(data, '\n')
+	n, err := c.w.Write(data)
+	if err == nil && n != len(data) {
+		err = io.ErrShortWrite
+	}
+
+	if err != nil {
+		c.writeErr = fmt.Errorf("writing MCP response: %w", err)
+		if c.cancel != nil {
+			c.cancel()
+		}
+
 		c.server.logger.WarnContext(ctx, "Writing response", log.Err(err))
 	}
+}
+
+func (c *connection) reject(ctx context.Context, id json.RawMessage, reason string, rpcErr Error) {
+	c.writeError(ctx, id, c.admissionError(reason, rpcErr))
+}
+
+func (c *connection) admissionError(reason string, rpcErr Error) *Error {
+	if customize := c.server.opts.StdioAdmissionError; customize != nil {
+		if custom := customize(reason, rpcErr); custom != nil {
+			return custom
+		}
+	}
+
+	return &rpcErr
 }
 
 // readLine reads one line from the reader and enforces the message size

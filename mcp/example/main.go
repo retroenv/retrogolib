@@ -26,7 +26,7 @@ func run() error {
 		Version: "0.1.0",
 	})
 
-	err := mcp.AddTool(srv, mcp.Tool{
+	err := mcp.AddTypedTool(srv, mcp.Tool{
 		Name:        "greet",
 		Description: "Greet a person by name.",
 	}, func(_ context.Context, _ mcp.ToolRequest, in greetArgs) (string, error) {

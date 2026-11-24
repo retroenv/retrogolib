@@ -27,6 +27,7 @@ const (
 	CodeHeaderMismatch             = -32020
 	CodeMissingClientCapability    = -32021
 	CodeUnsupportedProtocolVersion = -32022
+	CodeRateLimited                = -32023
 )
 
 // Error is a JSON-RPC error response.

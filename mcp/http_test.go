@@ -17,7 +17,7 @@ func newHTTPServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
 	s := newTestServer(t)
-	assert.NoError(t, s.AddTool(Tool{Name: "echo"}, echoHandler))
+	assert.NoError(t, s.AddRawTool(Tool{Name: "echo"}, echoHandler))
 
 	ts := httptest.NewServer(s.Handler())
 	t.Cleanup(ts.Close)
@@ -246,7 +246,8 @@ func TestHTTPNotificationWithoutHeaders(t *testing.T) {
 
 func TestHTTPBodyTooLarge(t *testing.T) {
 	s := New(nil, Options{
-		Name:           serverName,
+		Name: serverName,
+
 		MaxMessageSize: 32,
 	})
 	ts := httptest.NewServer(s.Handler())
@@ -260,7 +261,7 @@ func TestHTTPBodyTooLarge(t *testing.T) {
 
 func TestHTTPParamHeaders(t *testing.T) {
 	s := newTestServer(t)
-	assert.NoError(t, s.AddTool(Tool{
+	assert.NoError(t, s.AddRawTool(Tool{
 		Name: "query",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 			`"region":{"type":"string","x-mcp-header":"Region"},` +
@@ -343,7 +344,7 @@ func TestHTTPInvalidJSON(t *testing.T) {
 func TestToolProgress(t *testing.T) {
 	s := newTestServer(t)
 
-	assert.NoError(t, s.AddTool(Tool{Name: "work"}, func(_ context.Context, req ToolRequest) (*ToolResult, error) {
+	assert.NoError(t, s.AddRawTool(Tool{Name: "work"}, func(_ context.Context, req ToolRequest) (*ToolResult, error) {
 		if req.Progress != nil {
 			req.Progress(0.5, 1, "half")
 		}
@@ -363,7 +364,7 @@ func TestToolProgress(t *testing.T) {
 func TestToolNoProgressToken(t *testing.T) {
 	s := newTestServer(t)
 
-	assert.NoError(t, s.AddTool(Tool{Name: "work"}, func(_ context.Context, req ToolRequest) (*ToolResult, error) {
+	assert.NoError(t, s.AddRawTool(Tool{Name: "work"}, func(_ context.Context, req ToolRequest) (*ToolResult, error) {
 		req.Progress(0.5, 1, "half")
 		return &ToolResult{Content: []Content{Text("done")}}, nil
 	}))
@@ -377,7 +378,7 @@ func TestToolNoProgressToken(t *testing.T) {
 
 func TestHTTPToolProgressIgnored(t *testing.T) {
 	s := newTestServer(t)
-	assert.NoError(t, s.AddTool(Tool{Name: "work"}, func(_ context.Context, req ToolRequest) (*ToolResult, error) {
+	assert.NoError(t, s.AddRawTool(Tool{Name: "work"}, func(_ context.Context, req ToolRequest) (*ToolResult, error) {
 		req.Progress(0.5, 1, "half")
 		return &ToolResult{Content: []Content{Text("done")}}, nil
 	}))
@@ -392,4 +393,40 @@ func TestHTTPToolProgressIgnored(t *testing.T) {
 	text := readBody(t, resp)
 	assert.Contains(t, text, `"text":"done"`)
 	assert.Contains(t, text, `"isError":false`)
+}
+
+func TestStrictToolArguments(t *testing.T) {
+	s := newTestServer(t)
+	assert.NoError(t, s.AddRawTool(Tool{Name: "echo"}, echoHandler))
+
+	ts := httptest.NewServer(s.Handler())
+	t.Cleanup(ts.Close)
+
+	tests := []struct {
+		name string
+		args string
+	}{
+		{name: "null", args: `"arguments":null`},
+		{name: "case variant", args: `"Arguments":[]`},
+		{name: "duplicate field", args: `"arguments":{},"Arguments":[]`},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			body := request("1", methodToolsCall, metaParams(`"name":"echo",`+test.args))
+			legacyEnvelope := strings.Replace(body, `"jsonrpc":"2.0",`, "", 1)
+			want := `{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"arguments must be an object"}}`
+			assert.Equal(t, []string{want}, runServe(t, s, body))
+			assert.Equal(t, []string{
+				`{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid Request: unsupported JSON-RPC version"}}`,
+			}, runServe(t, s, legacyEnvelope))
+
+			resp := post(t, ts, body, httpHeaders(methodToolsCall, "echo"))
+			assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+			assert.Equal(t, want, readBody(t, resp))
+		})
+	}
+
+	body := request("1", methodToolsCall, metaParams(`"name":"echo","arguments":{}`))
+	resp := post(t, ts, body, httpHeaders(methodToolsCall, "echo"))
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
 }

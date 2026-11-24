@@ -3,6 +3,7 @@ package mcp_test
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -12,7 +13,7 @@ import (
 
 // ExampleAddTool registers a typed tool and answers one tools/call request
 // over the stdio transport.
-func ExampleAddTool() {
+func ExampleAddTypedTool() {
 	srv := mcp.New(log.NewNop(), mcp.Options{
 		Name:    "example",
 		Version: "1.0.0",
@@ -23,7 +24,7 @@ func ExampleAddTool() {
 		B int `json:"b"`
 	}
 
-	err := mcp.AddTool(srv, mcp.Tool{
+	err := mcp.AddTypedTool(srv, mcp.Tool{
 		Name:        "add",
 		Description: "Add two integers.",
 	}, func(_ context.Context, _ mcp.ToolRequest, in addArgs) (int, error) {
@@ -38,7 +39,7 @@ func ExampleAddTool() {
 		`"arguments":{"a":2,"b":3},"_meta":{"io.modelcontextprotocol/protocolVersion":` +
 		`"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}` + "\n"
 
-	if err := srv.Serve(context.Background(), strings.NewReader(input), os.Stdout); err != nil {
+	if err := srv.Serve(context.Background(), io.NopCloser(strings.NewReader(input)), os.Stdout); err != nil {
 		fmt.Println(err)
 	}
 	// Output:

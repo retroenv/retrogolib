@@ -44,7 +44,7 @@ type typedExecutionProbe struct {
 func TestTypedToolChecksProvidedSchemaBeforeMiddleware(t *testing.T) {
 	s := newTestServer(t)
 	probe := &typedExecutionProbe{}
-	assert.NoError(t, AddTool(s, Tool{
+	assert.NoError(t, AddTypedTool(s, Tool{
 		Name: "checked",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"a":{"type":"integer","minimum":1},` +
 			`"b":{"type":"integer"}},"required":["a","b"],"additionalProperties":false}`),
@@ -56,7 +56,7 @@ func TestTypedToolChecksProvidedSchemaBeforeMiddleware(t *testing.T) {
 	for _, arguments := range []string{
 		`{"a":0,"b":1}`, `{"a":1}`, `{"a":null,"b":1}`, `{"a":1,"b":1,"extra":1}`, `null`,
 	} {
-		result, err := s.tools[0].handler(t.Context(), ToolRequest{
+		result, err := s.CallTool(t.Context(), "checked", ToolRequest{
 			Arguments: json.RawMessage(arguments),
 		})
 		assert.NoError(t, err)
@@ -69,7 +69,7 @@ func TestTypedToolChecksProvidedSchemaBeforeMiddleware(t *testing.T) {
 func TestTypedToolMiddlewareIncludesImageContentAndJSON(t *testing.T) {
 	s := newTestServer(t)
 	probe := &typedExecutionProbe{}
-	assert.NoError(t, AddTool(s, Tool{
+	assert.NoError(t, AddTypedTool(s, Tool{
 		Name: "image",
 	}, probe.handle, TypedToolOptions[typedResult]{
 		Content:              probe.content,
@@ -106,7 +106,7 @@ func TestTypedToolKeepsSuppliedOutputAndCleansUpOnFailure(t *testing.T) {
 			handlerError: handlerError,
 		}
 		schema := json.RawMessage(`{"type":"object","properties":{"sum":{"type":"integer","enum":[5]}},"required":["sum"]}`)
-		assert.NoError(t, AddTool(s, Tool{
+		assert.NoError(t, AddTypedTool(s, Tool{
 			Name:         "failure",
 			OutputSchema: schema,
 		}, probe.handle, TypedToolOptions[typedResult]{
@@ -131,11 +131,11 @@ func TestTypedToolKeepsSuppliedOutputAndCleansUpOnFailure(t *testing.T) {
 
 func TestTypedToolOutputGenerationIsOptIn(t *testing.T) {
 	s := newTestServer(t)
-	assert.NoError(t, AddTool(s, Tool{
+	assert.NoError(t, AddTypedTool(s, Tool{
 		Name: "scalar",
 	}, addHandler))
 	assert.Empty(t, s.tools[0].tool.OutputSchema)
-	err := AddTool(s, Tool{
+	err := AddTypedTool(s, Tool{
 		Name: "scalar-output",
 	}, addHandler, TypedToolOptions[int]{
 		GenerateOutputSchema: true,
@@ -146,7 +146,7 @@ func TestTypedToolOutputGenerationIsOptIn(t *testing.T) {
 func TestTypedToolDecodesBeforeMiddleware(t *testing.T) {
 	s := newTestServer(t)
 	probe := &typedExecutionProbe{}
-	assert.NoError(t, AddTool(s, Tool{
+	assert.NoError(t, AddTypedTool(s, Tool{
 		Name: "byte",
 	}, probe.handleByte, TypedToolOptions[typedResult]{
 		Middleware: probe.wrap,
@@ -163,7 +163,7 @@ func TestTypedToolDecodesBeforeMiddleware(t *testing.T) {
 func TestTypedToolCleansUpAfterEncodingError(t *testing.T) {
 	s := newTestServer(t)
 	probe := &typedExecutionProbe{}
-	assert.NoError(t, AddTool(s, Tool{
+	assert.NoError(t, AddTypedTool(s, Tool{
 		Name:         "encoding-error",
 		OutputSchema: json.RawMessage(`{"type":"object"}`),
 	}, brokenOutputHandler, TypedToolOptions[brokenOutput]{
@@ -196,7 +196,7 @@ func TestTypedToolPreservesValidatedResultAfterCallbacks(t *testing.T) {
 		}
 
 		schema := json.RawMessage(`{"type":"object","properties":{"sum":{"type":"integer","enum":[5]}},"required":["sum"]}`)
-		assert.NoError(t, AddTool(s, Tool{
+		assert.NoError(t, AddTypedTool(s, Tool{
 			Name:         "snapshot",
 			OutputSchema: schema,
 		}, probe.handle, opts))
@@ -223,11 +223,11 @@ func TestTypedToolPreservesValidatedResultAfterCallbacks(t *testing.T) {
 
 func TestTypedToolRejectsInvalidRegistrationOptions(t *testing.T) {
 	s := newTestServer(t)
-	err := AddTool(s, Tool{
+	err := AddTypedTool(s, Tool{
 		Name: "options",
 	}, addHandler, TypedToolOptions[int]{}, TypedToolOptions[int]{})
 	assert.Error(t, err)
-	err = AddTool(s, Tool{
+	err = AddTypedTool(s, Tool{
 		Name:         "invalid-output",
 		OutputSchema: json.RawMessage(`{"type":"object","unsupported":true}`),
 	}, addHandler)

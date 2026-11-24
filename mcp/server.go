@@ -40,32 +40,36 @@ const defaultListTTL = time.Hour
 
 // Options configures the server.
 type Options struct {
-	// CancelOnEOF cancels in-flight requests when the stdio input closes.
-	// The default waits for those requests to finish.
-	CancelOnEOF bool
-
-	// Name is the server name reported in serverInfo and discover results.
-	Name string
-
-	// Version is the server version reported in serverInfo and discover results.
-	Version string
-
 	// Instructions is optional natural-language guidance for agents.
 	Instructions string
-
-	// MaxMessageSize limits one JSON-RPC message in bytes. Zero means 16 MiB.
-	MaxMessageSize int
+	// Name is the server name reported in serverInfo and discover results.
+	Name string
+	// Version is the server version reported in serverInfo and discover results.
+	Version string
 
 	// MaxConcurrentRequests limits active requests across both transports.
 	// Values less than 1 use 64.
 	MaxConcurrentRequests int
+	// MaxMessageSize limits one JSON-RPC message in bytes. Zero means 16 MiB.
+	MaxMessageSize int
 
-	// ListTTL is the ttlMs value attached to list and read results. Zero means one hour.
-	ListTTL time.Duration
+	// CancelOnEOF cancels in-flight requests when the stdio input closes.
+	// The default waits for those requests to finish.
+	CancelOnEOF bool
+	// StdioAdmissionError can change an error before a request reaches its handler.
+	// The function must be safe for concurrent use.
+	// Return nil to use the supplied protocol error.
+	StdioAdmissionError func(reason string, protocolError Error) *Error
+	// StdioRequestsPerSecond limits requests with IDs on each stdio connection.
+	// It also sets the burst size. Values less than 1 disable the rate limit.
+	StdioRequestsPerSecond int
 
 	// AllowedOrigins lists additional allowed Origin values for the HTTP transport.
 	// localhost and 127.0.0.1 on any port are always allowed.
 	AllowedOrigins []string
+
+	// ListTTL is the ttlMs value attached to list and read results. Zero means one hour.
+	ListTTL time.Duration
 }
 
 // Server holds the registered features and answers MCP requests.
@@ -137,7 +141,7 @@ func (s *Server) dispatch(ctx context.Context, conn *connection, msg message) {
 		return
 	}
 
-	result, rpcErr := s.call(ctx, msg.Method, msg.Params, meta, conn)
+	result, rpcErr := s.call(ctx, msg, meta, toolCallParams{}, conn)
 	if ctx.Err() != nil {
 		return // the request was cancelled: send no further messages
 	}
@@ -168,9 +172,11 @@ func (s *Server) encodeResult(ctx context.Context, id json.RawMessage, result an
 
 // call routes a request to the matching feature handler. A panic in a
 // resource or prompt handler becomes an internal error.
-func (s *Server) call(ctx context.Context, method string, params json.RawMessage, meta Meta,
+func (s *Server) call(ctx context.Context, msg message, meta Meta, toolCall toolCallParams,
 	conn *connection) (result any, rpcErr *Error) {
 
+	method := msg.Method
+	params := msg.Params
 	defer func() {
 		if r := recover(); r != nil {
 			s.logger.WarnContext(ctx, "Request handler panicked",
@@ -195,7 +201,15 @@ func (s *Server) call(ctx context.Context, method string, params json.RawMessage
 		return s.toolListResult(), nil
 
 	case methodToolsCall:
-		return s.callToolResult(ctx, params, meta, conn)
+		if conn != nil {
+			body, rpcErr := parseToolCallParams(params)
+			if rpcErr != nil {
+				return nil, conn.admissionError("invalid_arguments", *rpcErr)
+			}
+			toolCall = body
+		}
+
+		return s.callToolResult(ctx, toolCall, meta, conn)
 
 	case methodPromptsList:
 		return s.promptListResult(), nil

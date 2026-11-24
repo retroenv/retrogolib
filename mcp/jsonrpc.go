@@ -55,7 +55,7 @@ func parseMessage(data []byte) (message, *Error) {
 			Message: "Parse error",
 		}
 	}
-	if msg.JSONRPC != "" && msg.JSONRPC != "2.0" {
+	if msg.JSONRPC != "2.0" {
 		return msg, &Error{
 			Code:    CodeInvalidRequest,
 			Message: "Invalid Request: unsupported JSON-RPC version",
@@ -76,26 +76,25 @@ func parseMessage(data []byte) (message, *Error) {
 	return msg, nil
 }
 
-// validID reports whether a request id is a JSON string or number, not null.
 func validID(raw json.RawMessage) bool {
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
-		return false
-	}
+	return requestKey(raw) != ""
+}
 
-	dec := json.NewDecoder(bytes.NewReader(trimmed))
-	dec.UseNumber()
+func requestKey(raw json.RawMessage) string {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
 
 	var value any
-	if err := dec.Decode(&value); err != nil {
-		return false
+	if decoder.Decode(&value) != nil {
+		return ""
 	}
 
-	switch value.(type) {
-	case string, json.Number:
-		return true
-
+	switch id := value.(type) {
+	case string:
+		return "s:" + id
+	case json.Number:
+		return "n:" + id.String()
 	default:
-		return false
+		return ""
 	}
 }

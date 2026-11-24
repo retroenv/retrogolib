@@ -1,8 +1,10 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"runtime/debug"
 
@@ -11,7 +13,7 @@ import (
 
 // Tool describes a tool the server exposes to agents. InputSchema must be a
 // JSON Schema object with "type": "object" at the root. When InputSchema is
-// empty, AddTool sets a schema that accepts any object.
+// empty, AddRawTool sets a schema that accepts any object.
 type Tool struct {
 	Name         string           `json:"name"`
 	Title        string           `json:"title,omitempty"`
@@ -52,12 +54,64 @@ type ToolResult struct {
 	IsError           bool      `json:"isError"`
 }
 
-// AddTool registers a tool with its call handler. When the tool has no input
-// schema, AddTool sets a schema that accepts any object. It returns
-// jsonschema.ErrInvalidSchema when a schema is not a JSON object, when the input schema
-// root does not have "type": "object", or when an x-mcp-header annotation is
-// not valid.
-func (s *Server) AddTool(t Tool, h ToolHandler) error {
+// AddRawTool registers a tool with its call handler. When the tool has no input
+// schema, AddRawTool sets a schema that accepts any object. It returns
+// jsonschema.ErrInvalidSchema when the schema or a header annotation is
+// invalid. The server checks the input before the call. If the tool has an
+// output schema, successful results must include matching structured content.
+func (s *Server) AddRawTool(t Tool, h ToolHandler) error {
+	return s.addTool(t, func(_ *Schema) ToolHandler {
+		return h
+	}, nil)
+}
+
+// Tools returns independent copies of the tool definitions in registration order.
+func (s *Server) Tools() []Tool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	tools := make([]Tool, 0, len(s.tools))
+	for _, entry := range s.tools {
+		tools = append(tools, cloneTool(entry.tool))
+	}
+
+	return tools
+}
+
+// CallTool executes a registered tool without a transport. A missing or unknown
+// name returns a protocol error. Handler failures set IsError on the result.
+// The caller can supply req.Progress to receive progress updates during the call.
+func (s *Server) CallTool(ctx context.Context, name string, req ToolRequest) (*ToolResult, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	progress := req.Progress
+	req.Progress = func(current, total float64, message string) {
+		if progress != nil && ctx.Err() == nil {
+			progress(current, total, message)
+		}
+	}
+	result, rpcErr := s.invokeTool(ctx, name, req)
+	if rpcErr != nil {
+		return nil, rpcErr
+	}
+	return result, nil
+}
+
+// toolListResult builds the tools/list result in registration order.
+func (s *Server) toolListResult() *toolListResult {
+	return &toolListResult{
+		ResultType: resultTypeComplete,
+		Tools:      s.Tools(),
+		TTLMs:      s.opts.ListTTL.Milliseconds(),
+		CacheScope: cacheScopePublic,
+		Meta:       s.serverInfo,
+	}
+}
+
+func (s *Server) addTool(t Tool, build func(*Schema) ToolHandler,
+	failure func(context.Context, ToolFailureStage, error) *ToolResult) error {
+
 	if t.Name == "" {
 		return ErrEmptyName
 	}
@@ -66,6 +120,19 @@ func (s *Server) AddTool(t Tool, h ToolHandler) error {
 	if err != nil {
 		return err
 	}
+	input, err := CompileSchema(t.InputSchema)
+	if err != nil {
+		return fmt.Errorf("compiling input schema: %w", err)
+	}
+	var output *Schema
+	if len(t.OutputSchema) > 0 {
+		output, err = CompileSchema(t.OutputSchema)
+		if err != nil {
+			return fmt.Errorf("compiling output schema: %w", err)
+		}
+	}
+
+	t = cloneTool(t)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -77,7 +144,12 @@ func (s *Server) AddTool(t Tool, h ToolHandler) error {
 	}
 
 	s.tools = append(s.tools, toolEntry{
-		handler: h,
+		failure: failure,
+		handler: build(output),
+
+		input:  input,
+		output: output,
+
 		headers: headers,
 		tool:    t,
 	})
@@ -85,59 +157,16 @@ func (s *Server) AddTool(t Tool, h ToolHandler) error {
 	return nil
 }
 
-// toolListResult builds the tools/list result in registration order.
-func (s *Server) toolListResult() *toolListResult {
-	s.mu.RLock()
-	tools := make([]Tool, 0, len(s.tools))
-	for _, entry := range s.tools {
-		tools = append(tools, entry.tool)
-	}
-
-	s.mu.RUnlock()
-
-	return &toolListResult{
-		ResultType: resultTypeComplete,
-		Tools:      tools,
-		TTLMs:      s.opts.ListTTL.Milliseconds(),
-		CacheScope: cacheScopePublic,
-		Meta:       s.serverInfo,
-	}
-}
-
 // callToolResult executes the named tool and builds its wire result.
-func (s *Server) callToolResult(ctx context.Context, params json.RawMessage, meta Meta,
-	conn *connection) (any, *Error) {
-
-	var body struct {
-		Name      string          `json:"name"`
-		Arguments json.RawMessage `json:"arguments"`
-	}
-	if err := json.Unmarshal(params, &body); err != nil {
-		return nil, &Error{
-			Code:    CodeInvalidParams,
-			Message: "Invalid params",
-		}
-	}
-	if body.Name == "" {
-		return nil, &Error{
-			Code:    CodeInvalidParams,
-			Message: "Invalid params: name missing",
-		}
-	}
-
-	entry, ok := s.findTool(body.Name)
-	if !ok {
-		return nil, &Error{
-			Code:    CodeInvalidParams,
-			Message: "Unknown tool: " + body.Name,
-		}
-	}
-	req := ToolRequest{
+func (s *Server) callToolResult(ctx context.Context, body toolCallParams, meta Meta, conn *connection) (any, *Error) {
+	result, rpcErr := s.invokeTool(ctx, body.Name, ToolRequest{
 		Arguments: body.Arguments,
 		Meta:      meta,
 		Progress:  conn.progressFn(ctx, meta.ProgressToken),
+	})
+	if rpcErr != nil {
+		return nil, rpcErr
 	}
-	result := s.executeTool(ctx, entry, req)
 
 	content := result.Content
 	if content == nil {
@@ -151,6 +180,27 @@ func (s *Server) callToolResult(ctx context.Context, params json.RawMessage, met
 		IsError:           result.IsError,
 		Meta:              s.serverInfo,
 	}, nil
+}
+
+func (s *Server) invokeTool(ctx context.Context, name string, req ToolRequest) (*ToolResult, *Error) {
+	if name == "" {
+		return nil, &Error{
+			Code:    CodeInvalidParams,
+			Message: "Invalid params: name missing",
+		}
+	}
+	entry, ok := s.findTool(name)
+	if !ok {
+		return nil, &Error{
+			Code:    CodeInvalidParams,
+			Message: "Unknown tool: " + name,
+		}
+	}
+	if len(req.Arguments) == 0 {
+		req.Arguments = json.RawMessage(`{}`)
+	}
+
+	return s.executeTool(ctx, entry, req), nil
 }
 
 // executeTool runs a tool handler and converts errors and panics into
@@ -167,13 +217,38 @@ func (s *Server) executeTool(ctx context.Context, entry toolEntry, req ToolReque
 		}
 	}()
 
+	if err := validateToolArguments(entry.input, req.Arguments); err != nil {
+		return toolFailure(ctx, entry.failure, ToolFailureInput, err)
+	}
+
 	res, err := entry.handler(ctx, req)
 	if err != nil {
 		return Errorf("%v", err)
 	}
+
 	if res == nil {
-		return &ToolResult{}
+		res = &ToolResult{}
 	}
+
+	if entry.output != nil && !res.IsError {
+		data, err := json.Marshal(res.StructuredContent)
+		if res.StructuredContent == nil {
+			err = errors.New("structured content is required by the output schema")
+		}
+
+		if err == nil {
+			err = validateToolOutput(entry.output, data)
+		}
+
+		if err != nil {
+			return toolFailure(ctx, entry.failure, ToolFailureOutput, err)
+		}
+
+		validated := *res
+		validated.StructuredContent = json.RawMessage(data)
+		res = &validated
+	}
+
 	return res
 }
 
@@ -199,8 +274,18 @@ func Errorf(format string, args ...any) *ToolResult {
 	}
 }
 
+type toolCallParams struct {
+	Arguments json.RawMessage `json:"arguments"`
+	Name      string          `json:"name"`
+}
+
 type toolEntry struct {
+	failure func(context.Context, ToolFailureStage, error) *ToolResult
 	handler ToolHandler
+
+	input  *Schema
+	output *Schema
+
 	headers []paramHeader
 	tool    Tool
 }
@@ -221,4 +306,53 @@ type toolCallResult struct {
 	StructuredContent any             `json:"structuredContent,omitempty"`
 	IsError           bool            `json:"isError"`
 	Meta              json.RawMessage `json:"_meta,omitempty"`
+}
+
+func parseToolCallParams(params json.RawMessage) (toolCallParams, *Error) {
+	var body toolCallParams
+	if err := json.Unmarshal(params, &body); err != nil {
+		return body, &Error{
+			Code:    CodeInvalidParams,
+			Message: "Invalid params",
+		}
+	}
+	if len(body.Arguments) > 0 && !bytes.HasPrefix(bytes.TrimSpace(body.Arguments), []byte{'{'}) {
+		return body, &Error{
+			Code:    CodeInvalidParams,
+			Message: "arguments must be an object",
+		}
+	}
+	return body, nil
+}
+
+func validateToolArguments(schema *Schema, argumentsRaw json.RawMessage) error {
+	if !bytes.HasPrefix(bytes.TrimSpace(argumentsRaw), []byte{'{'}) {
+		return errors.New("invalid arguments: expected an object")
+	}
+	if err := schema.Validate(argumentsRaw); err != nil {
+		return fmt.Errorf("invalid arguments: %w", err)
+	}
+
+	return nil
+}
+
+func cloneTool(tool Tool) Tool {
+	tool.InputSchema = bytes.Clone(tool.InputSchema)
+	tool.OutputSchema = bytes.Clone(tool.OutputSchema)
+	if tool.Annotations != nil {
+		annotations := *tool.Annotations
+		if annotations.DestructiveHint != nil {
+			value := *annotations.DestructiveHint
+			annotations.DestructiveHint = &value
+		}
+
+		if annotations.OpenWorldHint != nil {
+			value := *annotations.OpenWorldHint
+			annotations.OpenWorldHint = &value
+		}
+
+		tool.Annotations = &annotations
+	}
+
+	return tool
 }

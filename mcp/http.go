@@ -95,11 +95,20 @@ func (s *Server) serveHTTPRequest(ctx context.Context, w http.ResponseWriter, he
 		return
 	}
 
-	if rpcErr := validateHTTPHeaders(header, msg, meta); rpcErr != nil {
+	var toolCall toolCallParams
+	if msg.Method == methodToolsCall {
+		toolCall, rpcErr = parseToolCallParams(msg.Params)
+		if rpcErr != nil {
+			s.writeHTTPError(ctx, w, http.StatusBadRequest, msg.ID, rpcErr)
+			return
+		}
+	}
+
+	if rpcErr := validateHTTPHeaders(header, msg, meta, toolCall.Name); rpcErr != nil {
 		s.writeHTTPError(ctx, w, http.StatusBadRequest, msg.ID, rpcErr)
 		return
 	}
-	if rpcErr := s.validateToolParamHeaders(header, msg); rpcErr != nil {
+	if rpcErr := s.validateToolParamHeaders(header, toolCall); rpcErr != nil {
 		s.writeHTTPError(ctx, w, http.StatusBadRequest, msg.ID, rpcErr)
 		return
 	}
@@ -112,7 +121,7 @@ func (s *Server) serveHTTPRequest(ctx context.Context, w http.ResponseWriter, he
 	}
 	defer s.releaseRequest()
 
-	result, rpcErr := s.call(ctx, msg.Method, msg.Params, meta, nil)
+	result, rpcErr := s.call(ctx, msg, meta, toolCall, nil)
 	if rpcErr != nil {
 		s.writeHTTPError(ctx, w, httpStatusForError(rpcErr), msg.ID, rpcErr)
 		return
@@ -133,17 +142,10 @@ func (s *Server) serveHTTPRequest(ctx context.Context, w http.ResponseWriter, he
 
 // validateToolParamHeaders checks the Mcp-Param-{name} headers of a
 // tools/call request against the x-mcp-header annotations of the tool.
-func (s *Server) validateToolParamHeaders(h http.Header, msg message) *Error {
-	if msg.Method != methodToolsCall {
+func (s *Server) validateToolParamHeaders(h http.Header, body toolCallParams) *Error {
+	if body.Name == "" {
 		return nil
 	}
-
-	var body struct {
-		Name      string          `json:"name"`
-		Arguments json.RawMessage `json:"arguments"`
-	}
-	_ = json.Unmarshal(msg.Params, &body) // the call reports invalid params
-
 	entry, ok := s.findTool(body.Name)
 	if !ok {
 		return nil
@@ -222,7 +224,7 @@ func httpStatusForError(rpcErr *Error) int {
 
 // validateHTTPHeaders checks the required streamable HTTP headers against the
 // request body.
-func validateHTTPHeaders(h http.Header, msg message, meta Meta) *Error {
+func validateHTTPHeaders(h http.Header, msg message, meta Meta, toolName string) *Error {
 	version := h.Get(headerProtocolVersion)
 	if version == "" || !validHeaderValue(version) {
 		return headerMismatchError("missing or malformed " + headerProtocolVersion + " header")
@@ -239,7 +241,7 @@ func validateHTTPHeaders(h http.Header, msg message, meta Meta) *Error {
 		return headerMismatchError(headerMethod + " header does not match the request body")
 	}
 
-	nameValue, required, rpcErr := headerNameValue(msg)
+	nameValue, required, rpcErr := headerNameValue(msg, toolName)
 	if rpcErr != nil {
 		return rpcErr
 	}
@@ -259,9 +261,18 @@ func validateHTTPHeaders(h http.Header, msg message, meta Meta) *Error {
 
 // headerNameValue returns the body value the Mcp-Name header must carry for
 // the request method.
-func headerNameValue(msg message) (string, bool, *Error) {
+func headerNameValue(msg message, toolName string) (string, bool, *Error) {
 	switch msg.Method {
-	case methodToolsCall, methodPromptsGet:
+	case methodToolsCall:
+		if toolName == "" {
+			return "", false, &Error{
+				Code:    CodeInvalidParams,
+				Message: "Invalid params: name missing",
+			}
+		}
+		return toolName, true, nil
+
+	case methodPromptsGet:
 		var body struct {
 			Name string `json:"name"`
 		}

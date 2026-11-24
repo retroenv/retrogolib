@@ -16,7 +16,7 @@ func TestEOFCancelsInFlightRequest(t *testing.T) {
 	server.opts.CancelOnEOF = true
 	entered := make(chan struct{})
 	cancelled := make(chan struct{})
-	err := server.AddTool(Tool{
+	err := server.AddRawTool(Tool{
 		Name:        "wait",
 		Description: "Wait for cancellation.",
 		InputSchema: []byte(`{"type":"object"}`),
@@ -49,4 +49,28 @@ func TestEOFCancelsInFlightRequest(t *testing.T) {
 		t.Fatal("EOF did not cancel the request")
 	}
 	<-cancelled
+}
+
+func TestStdioWriteFailureClosesInput(t *testing.T) {
+	server := newTestServer(t)
+	reader, writer := io.Pipe()
+	t.Cleanup(func() {
+		_ = writer.Close()
+	})
+
+	done := make(chan error, 1)
+	go func() {
+		done <- server.Serve(t.Context(), reader, shortWriter{})
+	}()
+	_, err := io.WriteString(writer, request("1", methodDiscover, metaParams(""))+"\n")
+	assert.NoError(t, err)
+
+	select {
+	case err := <-done:
+		assert.ErrorIs(t, err, io.ErrShortWrite)
+	case <-time.After(time.Second):
+		t.Fatal("Serve did not stop after the write failure")
+	}
+	_, err = io.WriteString(writer, " ")
+	assert.ErrorIs(t, err, io.ErrClosedPipe)
 }
