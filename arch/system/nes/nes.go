@@ -17,6 +17,9 @@ const (
 	// NameTableSize defines the size of a name table in bytes.
 	NameTableSize = 0x400
 
+	// NameTableStart is the first PPU address of the nametables.
+	NameTableStart = 0x2000
+
 	// NTSCCPUClockNumerator is the numerator of the nominal NTSC CPU clock rate in Hz.
 	// The Ricoh 2A03 divides the 236,250,000/11 Hz master clock by 12.
 	// https://www.manfreda.org/2a03-synthesizer/2a03-technical-reference
@@ -35,6 +38,12 @@ const (
 
 	// PaletteSize defines the size of the NES palette in bytes.
 	PaletteSize = 32
+
+	// PatternTableEndExclusive is the first PPU address after the pattern tables.
+	PatternTableEndExclusive = 0x2000
+
+	// PPUAddressMask selects the 14 address bits of the PPU.
+	PPUAddressMask = 0x3FFF
 
 	// RAMEndAddress defines the end address of RAM in the NES.
 	RAMEndAddress = 0x07FF

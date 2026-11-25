@@ -47,15 +47,15 @@ func (c *Cartridge) fileHeader() (header, error) {
 
 	hdr := header{
 		Magic:       iNESFileMagic,
-		NumPRG:      byte(len(c.PRG) / 16384),
-		NumCHR:      byte(len(c.CHR) / 8192),
+		NumPRG:      byte(len(c.PRG) / prgROMSizeUnit),
+		NumCHR:      byte(len(c.CHR) / chrROMSizeUnit),
 		NumRAM:      c.RAM,
 		VideoFormat: c.VideoFormat,
 	}
 	hdr.Control1, hdr.Control2 = ControlBytes(c.Battery, byte(c.Mirror), c.Mapper, len(c.Trainer) > 0)
 	if c.NES2 == nil && c.Mapper <= 0xFF && c.VideoFormat <= 1 &&
-		len(c.PRG)%16384 == 0 && len(c.PRG)/16384 <= 255 &&
-		len(c.CHR)%8192 == 0 && len(c.CHR)/8192 <= 255 {
+		len(c.PRG)%prgROMSizeUnit == 0 && len(c.PRG)/prgROMSizeUnit <= 255 &&
+		len(c.CHR)%chrROMSizeUnit == 0 && len(c.CHR)/chrROMSizeUnit <= 255 {
 
 		return hdr, nil
 	}
@@ -81,12 +81,12 @@ func (c *Cartridge) nes2Header(hdr header) (header, error) {
 		return header{}, errMetadata
 	}
 
-	prgLow, prgHigh, err := encodeROMSize(len(c.PRG), 16384)
+	prgLow, prgHigh, err := encodeROMSize(len(c.PRG), prgROMSizeUnit)
 	if err != nil {
 		return header{}, fmt.Errorf("encoding PRG: %w", err)
 	}
 
-	chrLow, chrHigh, err := encodeROMSize(len(c.CHR), 8192)
+	chrLow, chrHigh, err := encodeROMSize(len(c.CHR), chrROMSizeUnit)
 	if err != nil {
 		return header{}, fmt.Errorf("encoding CHR: %w", err)
 	}
@@ -108,12 +108,12 @@ func (c *Cartridge) nes2Header(hdr header) (header, error) {
 }
 
 func loadNES2(reader io.Reader, hdr header) (*Cartridge, error) {
-	prgSize, err := decodeROMSize(hdr.NumPRG, hdr.VideoFormat&15, 16384)
+	prgSize, err := decodeROMSize(hdr.NumPRG, hdr.VideoFormat&15, prgROMSizeUnit)
 	if err != nil {
 		return nil, fmt.Errorf("decoding PRG: %w", err)
 	}
 
-	chrSize, err := decodeROMSize(hdr.NumCHR, hdr.VideoFormat>>4, 8192)
+	chrSize, err := decodeROMSize(hdr.NumCHR, hdr.VideoFormat>>4, chrROMSizeUnit)
 	if err != nil {
 		return nil, fmt.Errorf("decoding CHR: %w", err)
 	}

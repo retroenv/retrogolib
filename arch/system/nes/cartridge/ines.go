@@ -7,7 +7,10 @@ import (
 	"io"
 )
 
-var iNESFileMagic = [4]byte{'N', 'E', 'S', 0x1a}
+const (
+	chrROMSizeUnit = 8 * 1024
+	prgROMSizeUnit = 16 * 1024
+)
 
 const (
 	verticalMirroringFlag = 1 << iota
@@ -15,6 +18,8 @@ const (
 	trainerFlag
 	fourScreenFlag
 )
+
+var iNESFileMagic = [4]byte{'N', 'E', 'S', 0x1a}
 
 // LoadFile loads an iNES or NES 2.0 file.
 // NES 2.0 ROM areas larger than 64 MiB are not supported.
@@ -51,14 +56,14 @@ func LoadFile(reader io.Reader) (*Cartridge, error) {
 		}
 	}
 
-	prg := make([]byte, int(header.NumPRG)*16384)
+	prg := make([]byte, int(header.NumPRG)*prgROMSizeUnit)
 	if _, err := io.ReadFull(reader, prg); err != nil {
 		return nil, fmt.Errorf("reading PRG: %w", err)
 	}
 
 	var chr []byte
 	if header.NumCHR > 0 {
-		chr = make([]byte, int(header.NumCHR)*8192)
+		chr = make([]byte, int(header.NumCHR)*chrROMSizeUnit)
 		if _, err := io.ReadFull(reader, chr); err != nil {
 			return nil, fmt.Errorf("reading CHR: %w", err)
 		}
@@ -83,12 +88,12 @@ func LoadBuffer(reader io.Reader) (*Cartridge, error) {
 		return nil, fmt.Errorf("reading PRG: %w", err)
 	}
 
-	size := len(b) / 16384
-	if len(b)%16384 != 0 {
+	size := len(b) / prgROMSizeUnit
+	if len(b)%prgROMSizeUnit != 0 {
 		size++
 	}
 
-	size *= 16384
+	size *= prgROMSizeUnit
 
 	prg := make([]byte, size)
 	copy(prg, b)
