@@ -27,7 +27,9 @@ type Command struct {
 type Subcommand struct {
 	name        string
 	description string
-	handler     SubcommandHandler
+
+	handler    SubcommandHandler
+	localFlags func() (*flag.FlagSet, error)
 }
 
 // SubcommandHandler is called when a subcommand is executed.
@@ -60,8 +62,20 @@ func (cmd *Command) AddSubcommand(name, description string, handler SubcommandHa
 	cmd.subcommands[name] = &Subcommand{
 		name:        name,
 		description: description,
-		handler:     handler,
+
+		handler: handler,
 	}
+}
+
+// AddSubcommandWithFlags registers a handler that accepts global flags after its name.
+// The localFlags function supplies the local flag definitions for each execution.
+// Return a nil flag set when the subcommand has no local flags.
+// Global flags take precedence over local flags with the same name.
+func (cmd *Command) AddSubcommandWithFlags(name, description string, handler SubcommandHandler,
+	localFlags func() (*flag.FlagSet, error)) {
+
+	cmd.AddSubcommand(name, description, handler)
+	cmd.subcommands[name].localFlags = localFlags
 }
 
 // AddAlias adds an alternate name for a subcommand. Help lists the primary name.
@@ -137,7 +151,7 @@ func (cmd *Command) ExecuteWithOptions(args []string, opts ExecuteOptions) int {
 		return 1
 	}
 
-	return subcmd.handler(args[1:])
+	return subcmd.execute(args[1:], opts)
 }
 
 // ShowUsage prints the main usage message with all subcommands.
@@ -172,6 +186,27 @@ func (cmd *Command) WriteUsage(output io.Writer, globalFlags *flag.FlagSet) erro
 		return fmt.Errorf("writing usage: %w", err)
 	}
 	return nil
+}
+
+func (subcmd *Subcommand) execute(args []string, opts ExecuteOptions) int {
+	if opts.GlobalFlags == nil || subcmd.localFlags == nil {
+		return subcmd.handler(args)
+	}
+
+	local, err := subcmd.localFlags()
+	if err != nil {
+		_, _ = fmt.Fprintf(opts.Diagnostics, "Preparing %s flags: %v\n", subcmd.name, err)
+		return 1
+	}
+
+	globals, rest := extractFlags(args, opts.GlobalFlags, local)
+	if len(globals) > 0 {
+		if _, err := parseGlobalFlags(opts.GlobalFlags, globals, opts.Diagnostics); err != nil {
+			return 1
+		}
+	}
+
+	return subcmd.handler(rest)
 }
 
 func (cmd *Command) writeSubcommands(usage *strings.Builder) {

@@ -61,9 +61,12 @@ type PositionalInfo struct {
 
 // FlagSet wraps flag.FlagSet with section-based usage generation.
 type FlagSet struct {
-	flags    *flag.FlagSet
+	flags        *flag.FlagSet
+	interspersed bool
+
 	sections []Section
 	name     string
+
 	required []struct {
 		name string
 		ptr  any
@@ -79,10 +82,16 @@ type FlagSet struct {
 func NewFlagSet(name string) *FlagSet {
 	flagSet := &FlagSet{
 		flags: flag.NewFlagSet(name, flag.ContinueOnError),
-		name:  name,
+
+		name: name,
 	}
 	flagSet.flags.Usage = flagSet.showUsage
 	return flagSet
+}
+
+// SetInterspersed permits flags after positional arguments when enabled.
+func (fs *FlagSet) SetInterspersed(enabled bool) {
+	fs.interspersed = enabled
 }
 
 // AddSection adds a named section with flags parsed from struct tags.
@@ -183,6 +192,10 @@ func (fs *FlagSet) AddPositional(opts any) {
 
 // Parse parses command-line arguments and assigns positional arguments.
 func (fs *FlagSet) Parse(args []string) ([]string, error) {
+	if fs.interspersed {
+		args = interspersedArgs(args, fs.flags)
+	}
+
 	if err := fs.flags.Parse(args); err != nil {
 		// Return ErrHelpRequested directly for help requests (don't wrap).
 		if errors.Is(err, flag.ErrHelp) {
@@ -464,6 +477,15 @@ func (fs *FlagSet) printFlag(fl FlagInfo) {
 	}
 
 	fmt.Printf("    \t%s\n", usage)
+}
+
+// WrapFlagSet uses the supplied flags and keeps their usage and output settings.
+func WrapFlagSet(flags *flag.FlagSet) *FlagSet {
+	return &FlagSet{
+		flags: flags,
+
+		name: flags.Name(),
+	}
 }
 
 func formatPositionalUsage(pos PositionalInfo) string {

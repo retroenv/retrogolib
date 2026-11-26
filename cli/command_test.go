@@ -348,3 +348,32 @@ func TestCommand_ExecuteRejectsPanicOnError(t *testing.T) {
 	assert.Equal(t, 1, cmd.ExecuteWithOptions([]string{"--unknown"}, opts))
 	assert.Contains(t, diagnostics.String(), "flag.ContinueOnError")
 }
+
+func TestCommand_ExecuteWithTrailingGlobals(t *testing.T) {
+	cmd := NewCommand("test", "")
+	flags := flag.NewFlagSet("test", flag.ContinueOnError)
+	port := flags.String("port", "", "")
+	var diagnostics strings.Builder
+	opts := ExecuteOptions{
+		GlobalFlags: flags,
+		Diagnostics: &diagnostics,
+	}
+
+	cmd.AddSubcommandWithFlags("copy", "", func(args []string) int {
+		assert.Equal(t, "trailing", *port)
+		assert.Equal(t, []string{"src", "--title", "--port", "--", "--port", "literal"}, args)
+		return 7
+	}, func() (*flag.FlagSet, error) {
+		local := flag.NewFlagSet("copy", flag.ContinueOnError)
+		local.String("title", "", "")
+		return local, nil
+	})
+	cmd.AddAlias("cp", "copy")
+
+	args := []string{"--port=leading", "cp", "src", "--title", "--port", "--port=trailing", "--", "--port", "literal"}
+	assert.Equal(t, 7, cmd.ExecuteWithOptions(args, opts))
+	assert.Empty(t, diagnostics.String())
+
+	assert.Equal(t, 1, cmd.ExecuteWithOptions([]string{"cp", "src", "--port"}, opts))
+	assert.Contains(t, diagnostics.String(), "flag needs an argument")
+}
