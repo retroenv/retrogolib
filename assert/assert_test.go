@@ -557,12 +557,53 @@ func TestIsType(t *testing.T) {
 	}
 }
 
+func TestSuccessDoesNotCallHelper(t *testing.T) {
+	errTest := errors.New("test")
+	wrapped := fmt.Errorf("wrapped: %w", errTest)
+	var target interface{ Unwrap() error }
+	tst := &errorCapture{}
+
+	Equal(tst, 1, 1)
+	NotEqual(tst, 1, 2)
+	NoError(tst, nil)
+	Error(tst, errTest)
+	ErrorIs(tst, wrapped, errTest)
+	ErrorAs(tst, wrapped, &target)
+	ErrorContains(tst, wrapped, "test")
+	True(tst, true)
+	False(tst, false)
+	Len(tst, "a", 1)
+	Nil(tst, nil)
+	NotNil(tst, 1)
+	Contains(tst, "ab", "a")
+	NotContains(tst, "ab", "c")
+	Panics(tst, func() { panic("test panic") })
+	NotPanics(tst, func() {})
+	Empty(tst, "")
+	NotEmpty(tst, "a")
+	Greater(tst, 2, 1)
+	GreaterOrEqual(tst, 1, 1)
+	Less(tst, 1, 2)
+	LessOrEqual(tst, 1, 1)
+	Implements(tst, (*error)(nil), errTest)
+	IsType(tst, 0, 1)
+
+	if tst.failed {
+		t.Errorf("assertion failed: %v", tst.errs)
+	}
+	if tst.helpers != 0 {
+		t.Errorf("Helper called %d times on success", tst.helpers)
+	}
+}
+
 type errorCapture struct {
-	errs   []any
-	failed bool
+	errs    []any
+	failed  bool
+	helpers int
 }
 
 func (e *errorCapture) Helper() {
+	e.helpers++
 }
 
 func (e *errorCapture) Error(args ...any) {

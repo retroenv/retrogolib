@@ -10,6 +10,9 @@ import (
 )
 
 // Testing is an interface that includes the methods used from *testing.T.
+//
+// An assertion calls Helper only after a check fails. The call needs a stack
+// walk, and tests call assertions in long loops.
 type Testing interface {
 	Helper()
 	Error(args ...any)
@@ -38,10 +41,10 @@ func Fail(t Testing, message string, msgAndArgs ...any) {
 //	assert.Equal(t, 42, result)
 //	assert.Equal(t, "hello", greeting, "greeting should be hello")
 func Equal(t Testing, expected, actual any, msgAndArgs ...any) {
-	t.Helper()
 	if equal(expected, actual) {
 		return
 	}
+	t.Helper()
 
 	msg := fmt.Sprintf("Not equal: \nexpected: %v\nactual  : %v", expected, actual)
 	Fail(t, msg, msgAndArgs...)
@@ -54,10 +57,10 @@ func Equal(t Testing, expected, actual any, msgAndArgs ...any) {
 //	assert.NotEqual(t, 0, count)
 //	assert.NotEqual(t, oldValue, newValue, "value should have changed")
 func NotEqual(t Testing, expected, actual any, msgAndArgs ...any) {
-	t.Helper()
 	if !equal(expected, actual) {
 		return
 	}
+	t.Helper()
 
 	msg := fmt.Sprintf("Equal: \nexpected: %v\nactual  : %v", expected, actual)
 	Fail(t, msg, msgAndArgs...)
@@ -71,10 +74,10 @@ func NotEqual(t Testing, expected, actual any, msgAndArgs ...any) {
 //	assert.NoError(t, err)
 //	assert.NoError(t, err, "data processing should succeed")
 func NoError(t Testing, err error, msgAndArgs ...any) {
-	t.Helper()
 	if err == nil {
 		return
 	}
+	t.Helper()
 
 	msg := fmt.Sprintf("Unexpected error:\n%+v", err)
 	Fail(t, msg, msgAndArgs...)
@@ -88,10 +91,10 @@ func NoError(t Testing, err error, msgAndArgs ...any) {
 //	assert.Error(t, err)
 //	assert.Error(t, err, "division by zero should fail")
 func Error(t Testing, err error, msgAndArgs ...any) {
-	t.Helper()
 	if err != nil {
 		return
 	}
+	t.Helper()
 
 	msg := "Expected an error"
 	Fail(t, msg, msgAndArgs...)
@@ -106,10 +109,11 @@ func Error(t Testing, err error, msgAndArgs ...any) {
 //	assert.ErrorIs(t, err, os.ErrNotExist)
 //	assert.ErrorIs(t, err, ErrInvalidInput, "should be input validation error")
 func ErrorIs(t Testing, err, expectedError error, msgAndArgs ...any) {
-	t.Helper()
 	if err == nil {
+		t.Helper()
 		msg := fmt.Sprintf("Error not returned: \nexpected: %v\nactual  : nil", expectedError)
 		Fail(t, msg, msgAndArgs...)
+
 		return
 	}
 
@@ -117,6 +121,7 @@ func ErrorIs(t Testing, err, expectedError error, msgAndArgs ...any) {
 		return
 	}
 
+	t.Helper()
 	msg := fmt.Sprintf("Error not equal: \nexpected: %v\nactual  : %v", expectedError, err)
 	Fail(t, msg, msgAndArgs...)
 }
@@ -128,10 +133,11 @@ func ErrorIs(t Testing, err, expectedError error, msgAndArgs ...any) {
 //	var pathErr *fs.PathError
 //	assert.ErrorAs(t, err, &pathErr)
 func ErrorAs(t Testing, err error, target any, msgAndArgs ...any) {
-	t.Helper()
 	if err == nil {
+		t.Helper()
 		msg := fmt.Sprintf("Error not returned: \nexpected: error that matches %T\nactual  : nil", target)
 		Fail(t, msg, msgAndArgs...)
+
 		return
 	}
 
@@ -139,6 +145,7 @@ func ErrorAs(t Testing, err error, target any, msgAndArgs ...any) {
 		return
 	}
 
+	t.Helper()
 	msg := fmt.Sprintf("Error type mismatch: \nexpected: error that matches %T\nactual  : %v", target, err)
 	Fail(t, msg, msgAndArgs...)
 }
@@ -150,10 +157,10 @@ func ErrorAs(t Testing, err error, target any, msgAndArgs ...any) {
 //	assert.True(t, isValid)
 //	assert.True(t, user.IsActive(), "user should be active")
 func True(t Testing, value bool, msgAndArgs ...any) {
-	t.Helper()
 	if value {
 		return
 	}
+	t.Helper()
 	Fail(t, "Unexpected false", msgAndArgs...)
 }
 
@@ -164,10 +171,10 @@ func True(t Testing, value bool, msgAndArgs ...any) {
 //	assert.False(t, isEmpty)
 //	assert.False(t, user.IsBlocked(), "user should not be blocked")
 func False(t Testing, value bool, msgAndArgs ...any) {
-	t.Helper()
 	if !value {
 		return
 	}
+	t.Helper()
 	Fail(t, "Unexpected true", msgAndArgs...)
 }
 
@@ -178,9 +185,9 @@ func False(t Testing, value bool, msgAndArgs ...any) {
 //	assert.Len(t, items, 5)
 //	assert.Len(t, "hello", 5, "string should have 5 characters")
 func Len(t Testing, object any, expectedLen int, msgAndArgs ...any) {
-	t.Helper()
 	v := reflect.ValueOf(object)
 	if !v.IsValid() {
+		t.Helper()
 		Fail(t, "Cannot get length of nil", msgAndArgs...)
 		return
 	}
@@ -191,10 +198,12 @@ func Len(t Testing, object any, expectedLen int, msgAndArgs ...any) {
 		if actualLen == expectedLen {
 			return
 		}
+		t.Helper()
 		msg := "Length not equal: \nexpected: " + strconv.Itoa(expectedLen) + "\nactual  : " + strconv.Itoa(actualLen)
 		Fail(t, msg, msgAndArgs...)
 
 	default:
+		t.Helper()
 		Fail(t, fmt.Sprintf("Object of type %T does not have a length", object), msgAndArgs...)
 	}
 }
@@ -206,10 +215,10 @@ func Len(t Testing, object any, expectedLen int, msgAndArgs ...any) {
 //	assert.NotNil(t, user)
 //	assert.NotNil(t, response, "response should not be nil")
 func NotNil(t Testing, object any, msgAndArgs ...any) {
-	t.Helper()
 	if !isNil(object) {
 		return
 	}
+	t.Helper()
 
 	msg := "Expected value to be not nil"
 	Fail(t, msg, msgAndArgs...)
@@ -222,10 +231,10 @@ func NotNil(t Testing, object any, msgAndArgs ...any) {
 //	assert.Nil(t, ptr)
 //	assert.Nil(t, result, "result should be nil for invalid input")
 func Nil(t Testing, object any, msgAndArgs ...any) {
-	t.Helper()
 	if isNil(object) {
 		return
 	}
+	t.Helper()
 
 	msg := fmt.Sprintf("Expected value to be nil, got: %v", object)
 	Fail(t, msg, msgAndArgs...)
@@ -233,10 +242,10 @@ func Nil(t Testing, object any, msgAndArgs ...any) {
 
 // Contains asserts that the string contains the substring.
 func Contains(t Testing, s, substr string, msgAndArgs ...any) {
-	t.Helper()
 	if strings.Contains(s, substr) {
 		return
 	}
+	t.Helper()
 
 	msg := fmt.Sprintf("String does not contain substring:\nstring: %s\nsubstring: %s", s, substr)
 	Fail(t, msg, msgAndArgs...)
@@ -244,10 +253,10 @@ func Contains(t Testing, s, substr string, msgAndArgs ...any) {
 
 // NotContains asserts that the string does not contain the substring.
 func NotContains(t Testing, s, substr string, msgAndArgs ...any) {
-	t.Helper()
 	if !strings.Contains(s, substr) {
 		return
 	}
+	t.Helper()
 
 	msg := fmt.Sprintf("String contains substring:\nstring: %s\nsubstring: %s", s, substr)
 	Fail(t, msg, msgAndArgs...)
@@ -255,33 +264,31 @@ func NotContains(t Testing, s, substr string, msgAndArgs ...any) {
 
 // Panics asserts that the function panics when called.
 func Panics(t Testing, fn func(), msgAndArgs ...any) {
+	if recoverPanic(fn) != nil {
+		return
+	}
 	t.Helper()
-	defer func() {
-		if r := recover(); r == nil {
-			Fail(t, "Function did not panic", msgAndArgs...)
-		}
-	}()
-	fn()
+	Fail(t, "Function did not panic", msgAndArgs...)
 }
 
 // NotPanics asserts that the function does not panic when called.
 func NotPanics(t Testing, fn func(), msgAndArgs ...any) {
+	r := recoverPanic(fn)
+	if r == nil {
+		return
+	}
 	t.Helper()
-	defer func() {
-		if r := recover(); r != nil {
-			msg := fmt.Sprintf("Function panicked with: %v", r)
-			Fail(t, msg, msgAndArgs...)
-		}
-	}()
-	fn()
+
+	msg := fmt.Sprintf("Function panicked with: %v", r)
+	Fail(t, msg, msgAndArgs...)
 }
 
 // Empty asserts that the object is empty.
 func Empty(t Testing, object any, msgAndArgs ...any) {
-	t.Helper()
 	if isEmpty(object) {
 		return
 	}
+	t.Helper()
 
 	msg := fmt.Sprintf("Expected empty, but got: %v", object)
 	Fail(t, msg, msgAndArgs...)
@@ -289,10 +296,10 @@ func Empty(t Testing, object any, msgAndArgs ...any) {
 
 // NotEmpty asserts that the object is not empty.
 func NotEmpty(t Testing, object any, msgAndArgs ...any) {
-	t.Helper()
 	if !isEmpty(object) {
 		return
 	}
+	t.Helper()
 
 	msg := "Expected not empty, but got empty"
 	Fail(t, msg, msgAndArgs...)
@@ -300,10 +307,10 @@ func NotEmpty(t Testing, object any, msgAndArgs ...any) {
 
 // Greater asserts that the first value is greater than the second.
 func Greater(t Testing, first, second any, msgAndArgs ...any) {
-	t.Helper()
 	if isGreater(first, second) {
 		return
 	}
+	t.Helper()
 
 	msg := fmt.Sprintf("Expected greater:\nfirst: %v\nsecond: %v", first, second)
 	Fail(t, msg, msgAndArgs...)
@@ -311,10 +318,10 @@ func Greater(t Testing, first, second any, msgAndArgs ...any) {
 
 // GreaterOrEqual asserts that the first value is greater than or equal to the second.
 func GreaterOrEqual(t Testing, first, second any, msgAndArgs ...any) {
-	t.Helper()
 	if isGreater(first, second) || equal(first, second) {
 		return
 	}
+	t.Helper()
 
 	msg := fmt.Sprintf("Expected greater or equal:\nfirst: %v\nsecond: %v", first, second)
 	Fail(t, msg, msgAndArgs...)
@@ -322,10 +329,10 @@ func GreaterOrEqual(t Testing, first, second any, msgAndArgs ...any) {
 
 // Less asserts that the first value is less than the second.
 func Less(t Testing, first, second any, msgAndArgs ...any) {
-	t.Helper()
 	if isLess(first, second) {
 		return
 	}
+	t.Helper()
 
 	msg := fmt.Sprintf("Expected less:\nfirst: %v\nsecond: %v", first, second)
 	Fail(t, msg, msgAndArgs...)
@@ -333,10 +340,10 @@ func Less(t Testing, first, second any, msgAndArgs ...any) {
 
 // LessOrEqual asserts that the first value is less than or equal to the second.
 func LessOrEqual(t Testing, first, second any, msgAndArgs ...any) {
-	t.Helper()
 	if isLess(first, second) || equal(first, second) {
 		return
 	}
+	t.Helper()
 
 	msg := fmt.Sprintf("Expected less or equal:\nfirst: %v\nsecond: %v", first, second)
 	Fail(t, msg, msgAndArgs...)
@@ -350,10 +357,11 @@ func LessOrEqual(t Testing, first, second any, msgAndArgs ...any) {
 //	assert.ErrorContains(t, err, "permission denied")
 //	assert.ErrorContains(t, err, "authentication", "should be auth error")
 func ErrorContains(t Testing, err error, substr string, msgAndArgs ...any) {
-	t.Helper()
 	if err == nil {
+		t.Helper()
 		msg := fmt.Sprintf("Expected error containing: %s\nActual: nil", substr)
 		Fail(t, msg, msgAndArgs...)
+
 		return
 	}
 
@@ -361,30 +369,44 @@ func ErrorContains(t Testing, err error, substr string, msgAndArgs ...any) {
 		return
 	}
 
+	t.Helper()
 	msg := fmt.Sprintf("Error does not contain substring:\nerror: %v\nsubstring: %s", err, substr)
 	Fail(t, msg, msgAndArgs...)
 }
 
 // Implements asserts that the object implements the interface.
 func Implements(t Testing, interfaceType, object any, msgAndArgs ...any) {
-	t.Helper()
 	interfacePtr := reflect.TypeOf(interfaceType).Elem()
-
-	if !reflect.TypeOf(object).Implements(interfacePtr) {
-		msg := fmt.Sprintf("%T does not implement %v", object, interfacePtr)
-		Fail(t, msg, msgAndArgs...)
+	if reflect.TypeOf(object).Implements(interfacePtr) {
+		return
 	}
+	t.Helper()
+
+	msg := fmt.Sprintf("%T does not implement %v", object, interfacePtr)
+	Fail(t, msg, msgAndArgs...)
 }
 
 // IsType asserts that object has the same type as expectedType.
 func IsType(t Testing, expectedType, object any, msgAndArgs ...any) {
-	t.Helper()
 	expected := reflect.TypeOf(expectedType)
 	actual := reflect.TypeOf(object)
-	if expected != actual {
-		msg := fmt.Sprintf("expected type %v but got %v", expected, actual)
-		Fail(t, msg, msgAndArgs...)
+	if expected == actual {
+		return
 	}
+	t.Helper()
+
+	msg := fmt.Sprintf("expected type %v but got %v", expected, actual)
+	Fail(t, msg, msgAndArgs...)
+}
+
+// recoverPanic calls fn and returns the value of its panic, or nil if fn does
+// not panic.
+func recoverPanic(fn func()) (recovered any) {
+	defer func() {
+		recovered = recover()
+	}()
+	fn()
+	return nil
 }
 
 // equal checks if two values are equal, handling type conversions and nil values efficiently.
