@@ -193,6 +193,15 @@ func (l *Logger) Log(ctx context.Context, level Level, msg string, args ...Field
 
 //nolint:contextcheck // A nil context is intentionally normalized for convenience.
 func (l *Logger) log(ctx context.Context, level Level, msg string, args ...Field) {
+	l.logDepth(ctx, 2, level, msg, args...)
+}
+
+// logDepth emits a log record. The caller information skips logDepth and the
+// given number of frames above it, for example log and the public logging
+// method.
+//
+//nolint:contextcheck // A nil context is intentionally normalized for convenience.
+func (l *Logger) logDepth(ctx context.Context, skip int, level Level, msg string, args ...Field) {
 	if !l.Enabled(ctx, level) {
 		return
 	}
@@ -209,8 +218,8 @@ func (l *Logger) log(ctx context.Context, level Level, msg string, args ...Field
 
 	if l.callerInfo {
 		var pcs [1]uintptr
-		// Skip runtime.Callers, log, and the public logging method.
-		if runtime.Callers(3, pcs[:]) == 1 {
+		// Skip runtime.Callers, logDepth, and the frames above logDepth.
+		if runtime.Callers(2+skip, pcs[:]) == 1 {
 			r.PC = pcs[0]
 		}
 	}

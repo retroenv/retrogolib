@@ -25,7 +25,7 @@ func (l *Logger) Closer(closer io.Closer, msg string) {
 		return
 	}
 
-	l.Error(msg, Err(err))
+	l.logDepth(nil, 1, ErrorLevel, msg, Err(err))
 }
 
 // CloserCtx closes a context-aware resource and logs unexpected errors.
@@ -41,15 +41,15 @@ func (l *Logger) CloserCtx(ctx context.Context, closer closerCtx, msg string) {
 	}
 
 	if errors.Is(err, context.DeadlineExceeded) {
-		l.ErrorContext(ctx, msg, Err(err), String("reason", "context deadline exceeded"))
+		l.logDepth(ctx, 1, ErrorLevel, msg, Err(err), String("reason", "context deadline exceeded"))
 		return
 	}
 	if errors.Is(err, context.Canceled) {
-		l.ErrorContext(ctx, msg, Err(err), String("reason", "context canceled"))
+		l.logDepth(ctx, 1, ErrorLevel, msg, Err(err), String("reason", "context canceled"))
 		return
 	}
 
-	l.ErrorContext(ctx, msg, Err(err))
+	l.logDepth(ctx, 1, ErrorLevel, msg, Err(err))
 }
 
 // MultiCloser attempts every resource even after a close fails, logging each
@@ -64,7 +64,7 @@ func (l *Logger) MultiCloser(msg string, closers ...io.Closer) {
 			continue
 		}
 
-		l.Error(msg, Err(err), Int("closer_index", i))
+		l.logDepth(nil, 1, ErrorLevel, msg, Err(err), Int("closer_index", i))
 	}
 }
 
@@ -82,15 +82,15 @@ func (l *Logger) MultiCloserCtx(ctx context.Context, msg string, closers ...clos
 		}
 
 		if errors.Is(err, context.DeadlineExceeded) {
-			l.ErrorContext(ctx, msg, Err(err), Int("closer_index", i), String("reason", "context deadline exceeded"))
+			l.logDepth(ctx, 1, ErrorLevel, msg, Err(err), Int("closer_index", i), String("reason", "context deadline exceeded"))
 			continue
 		}
 		if errors.Is(err, context.Canceled) {
-			l.ErrorContext(ctx, msg, Err(err), Int("closer_index", i), String("reason", "context canceled"))
+			l.logDepth(ctx, 1, ErrorLevel, msg, Err(err), Int("closer_index", i), String("reason", "context canceled"))
 			continue
 		}
 
-		l.ErrorContext(ctx, msg, Err(err), Int("closer_index", i))
+		l.logDepth(ctx, 1, ErrorLevel, msg, Err(err), Int("closer_index", i))
 	}
 }
 

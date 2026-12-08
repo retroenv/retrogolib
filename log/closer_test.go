@@ -356,6 +356,42 @@ func TestLoggerCloserIntegrationWithRealTypes(t *testing.T) {
 	assert.NotContains(t, output, "ERROR")
 }
 
+// TestCloserCallerInfo checks that the closer methods report the file of
+// their caller, not closer.go.
+func TestCloserCallerInfo(t *testing.T) {
+	cfg := DefaultConfig()
+	var buf bytes.Buffer
+	cfg.CallerInfo = true
+	cfg.Output = &buf
+	cfg.TimeFormat = "-"
+	logger := NewWithConfig(cfg)
+
+	failing := testCloser{err: errors.New("failure")}
+	failingCtx := testCloserCtx{err: errors.New("failure")}
+	calls := map[string]func(){
+		"Closer": func() {
+			logger.Closer(failing, closingFailedMsg)
+		},
+		"CloserCtx": func() {
+			logger.CloserCtx(context.Background(), failingCtx, closingFailedMsg)
+		},
+		"MultiCloser": func() {
+			logger.MultiCloser(closingFailedMsg, failing)
+		},
+		"MultiCloserCtx": func() {
+			logger.MultiCloserCtx(context.Background(), closingFailedMsg, failingCtx)
+		},
+	}
+
+	for name, call := range calls {
+		buf.Reset()
+		call()
+		output := buf.String()
+		assert.Contains(t, output, "closer_test.go:", name)
+		assert.NotContains(t, output, "closer.go:", name)
+	}
+}
+
 type testCloser struct {
 	err error
 }
