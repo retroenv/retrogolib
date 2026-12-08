@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"runtime"
 	"strconv"
 	"sync"
@@ -13,6 +14,14 @@ import (
 )
 
 const consoleLevelWidth = 8
+
+// messagePlaceholder marks the built-in message attribute of the JSON suffix.
+// It separates this attribute from a caller attribute with the same key.
+const messagePlaceholder = "\x00console message"
+
+// levelPlaceholder marks the built-in level attribute of the JSON suffix.
+// It separates this attribute from a caller attribute with the same key.
+const levelPlaceholder = slog.Level(math.MinInt)
 
 var _ slog.Handler = &ConsoleHandler{}
 
@@ -55,16 +64,13 @@ func NewConsoleHandler(w io.Writer, opts *ConsoleHandlerOptions) *ConsoleHandler
 		}
 	}
 
+	// The text prefix contains the source, so the JSON suffix does not.
 	internalOpts := slog.HandlerOptions{
-		AddSource: slogOpts.AddSource,
-		Level:     slogOpts.Level,
+		Level: slogOpts.Level,
 	}
 
 	internalOpts.ReplaceAttr = func(groups []string, a slog.Attr) slog.Attr {
-		if a.Key == slog.TimeKey || a.Key == slog.LevelKey || a.Key == slog.MessageKey {
-			return slog.Attr{}
-		}
-		if slogOpts.AddSource && a.Key == slog.SourceKey {
+		if len(groups) == 0 && isPrefixAttr(a) {
 			return slog.Attr{}
 		}
 
@@ -98,7 +104,7 @@ func (h *ConsoleHandler) Handle(ctx context.Context, r slog.Record) error {
 	// Most console records fit without growing the buffer again.
 	buf.Grow(256)
 
-	if h.opts.TimeFormat != "-" {
+	if h.opts.TimeFormat != "-" && !r.Time.IsZero() {
 		buf.WriteString(r.Time.Format(h.opts.TimeFormat))
 		buf.WriteString("  ")
 	}
@@ -141,6 +147,10 @@ func (h *ConsoleHandler) Handle(ctx context.Context, r slog.Record) error {
 	}
 
 	if hasEntries {
+		// The JSON handler omits a zero time. r is a copy of the record.
+		r.Time = time.Time{}
+		r.Level = levelPlaceholder
+		r.Message = messagePlaceholder
 		if err := h.internalHandler.Handle(ctx, r); err != nil {
 			return fmt.Errorf("handling record: %w", err)
 		}
@@ -187,6 +197,20 @@ func writeConsoleLevel(buf *bytes.Buffer, level slog.Level) {
 	buf.WriteString(text)
 	for range max(consoleLevelWidth-len(text), 1) {
 		buf.WriteByte(' ')
+	}
+}
+
+// isPrefixAttr reports whether a is a built-in attribute that the text prefix contains.
+func isPrefixAttr(a slog.Attr) bool {
+	switch a.Key {
+	case slog.LevelKey:
+		level, ok := a.Value.Any().(slog.Level)
+		return ok && level == levelPlaceholder
+
+	case slog.MessageKey:
+		return a.Value.Kind() == slog.KindString && a.Value.String() == messagePlaceholder
+	default:
+		return false
 	}
 }
 

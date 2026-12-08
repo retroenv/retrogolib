@@ -71,3 +71,41 @@ func TestConsoleHandlerSerializesChildWrites(t *testing.T) {
 		assert.True(t, strings.HasSuffix(line, "}"), "malformed line: "+line)
 	}
 }
+
+func TestConsoleHandler_KeepsAttributesWithBuiltInKeys(t *testing.T) {
+	var buf bytes.Buffer
+	logger := NewWithConfig(Config{
+		CallerInfo: true,
+		Output:     &buf,
+		TimeFormat: "-",
+	})
+
+	logger.With(String("msg", "a")).Info("Text",
+		Int("level", 3),
+		String("time", "b"),
+		String("source", "c"),
+	)
+
+	assert.Contains(t, buf.String(), `{"msg":"a","level":3,"time":"b","source":"c"}`)
+}
+
+func TestConsoleHandler_KeepsLevelValueAttribute(t *testing.T) {
+	var buf bytes.Buffer
+	logger := NewWithConfig(Config{
+		Output:     &buf,
+		TimeFormat: "-",
+	})
+
+	logger.With(Object("level", WarnLevel)).Info("Text", Object("level", TraceLevel))
+
+	assert.Equal(t, "INFO    Text {\"level\":\"WARN\",\"level\":\"TRACE\"}\n", buf.String())
+}
+
+func TestConsoleHandler_ZeroTime(t *testing.T) {
+	var buf bytes.Buffer
+	handler := NewConsoleHandler(&buf, nil)
+
+	record := slog.NewRecord(time.Time{}, slog.LevelInfo, "text", 0)
+	assert.NoError(t, handler.Handle(context.Background(), record))
+	assert.Equal(t, "INFO    text\n", buf.String())
+}
