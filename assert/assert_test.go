@@ -3,8 +3,11 @@ package assert
 import (
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"testing"
+	"time"
+	"unicode/utf8"
 )
 
 func TestEqual(t *testing.T) {
@@ -438,6 +441,13 @@ func TestLessOrEqual(t *testing.T) {
 	if !tst.failed {
 		t.Error("LessOrEqual failed for 2 <= 1")
 	}
+
+	// The float must not convert to the integer type before the comparison.
+	tst = &errorCapture{}
+	LessOrEqual(tst, 1.5, 1)
+	if !tst.failed {
+		t.Error("LessOrEqual should fail for 1.5 <= 1")
+	}
 }
 
 func TestLessOrEqualCrossType(t *testing.T) {
@@ -629,6 +639,19 @@ func TestEqual_EdgeCases(t *testing.T) {
 		{"slice comparison", []int{1, 2}, []int{1, 2}, false},
 		{"different slice", []int{1, 2}, []int{2, 1}, true},
 		{"type conversion", 42, int64(42), false},
+		{"integer to float", 1, 1.0, false},
+		{"named integer type", 5, time.Duration(5), false},
+		{"string to byte slice", "ab", []byte("ab"), false},
+		{"slice to array of same length", []int{1, 2}, [2]int{1, 2}, false},
+		{"integer overflows the actual type", 256, uint8(0), true},
+		{"unsigned to signed", uint8(255), int8(-1), true},
+		{"integer to string", 65, "A", true},
+		{"float to integer", 1.5, 1, true},
+		{"float64 to float32", 0.1, float32(0.1), true},
+		{"large integer to float", uint64(1<<53 + 1), float64(1 << 53), true},
+		{"NaN", math.NaN(), math.NaN(), true},
+		{"slice longer than array", []int{1, 2, 3}, [2]int{1, 2}, true},
+		{"invalid UTF-8 to rune slice", "\xff", []rune{utf8.RuneError}, true},
 	}
 
 	for _, tt := range tests {
@@ -671,5 +694,58 @@ func TestErrorAs_EdgeCases(t *testing.T) {
 	ErrorAs(tst, &AssertTestError{msg: "test"}, &wrongType)
 	if !tst.failed {
 		t.Error("ErrorAs should fail for non-matching error type")
+	}
+}
+
+func TestReachableInputDoesNotPanic(t *testing.T) {
+	tests := map[string]func(t Testing){
+		"message is not a string":      func(t Testing) { True(t, false, 1) },
+		"slice shorter than array":     func(t Testing) { Equal(t, []int{1}, [3]int{}) },
+		"nil object":                   func(t Testing) { Implements(t, (*fmt.Stringer)(nil), nil) },
+		"nil interface type":           func(t Testing) { Implements(t, nil, 1) },
+		"interface type not a pointer": func(t Testing) { Implements(t, 1, 1) },
+		"pointer to a non-interface":   func(t Testing) { Implements(t, (*int)(nil), 1) },
+		"nil panic function":           func(t Testing) { Panics(t, nil) },
+		"nil ErrorAs target":           func(t Testing) { ErrorAs(t, errors.New("e"), nil) },
+		"ErrorAs target not a pointer": func(t Testing) { ErrorAs(t, errors.New("e"), AssertTestError{}) },
+		"nil ErrorAs pointer":          func(t Testing) { ErrorAs(t, errors.New("e"), (*error)(nil)) },
+		"ErrorAs target of int":        func(t Testing) { ErrorAs(t, errors.New("e"), new(int)) },
+	}
+
+	for name, assertion := range tests {
+		t.Run(name, func(t *testing.T) {
+			mock := &errorCapture{}
+			assertion(mock)
+			if !mock.failed {
+				t.Error("assertion did not fail")
+			}
+		})
+	}
+}
+
+func TestGreaterMixedNumericTypes(t *testing.T) {
+	Greater(t, 10, uint(5))
+	Greater(t, 1.5, 1)
+	GreaterOrEqual(t, uint8(2), -1)
+}
+
+// A struct type is comparable when it has an interface field. The comparison
+// panics when the field holds a slice or a map.
+func TestEqualInterfaceFieldDoesNotPanic(t *testing.T) {
+	type container struct {
+		Value any
+	}
+
+	Equal(t, container{[]int{1}}, container{[]int{1}})
+	Equal(t, container{map[string]int{"a": 1}}, container{map[string]int{"a": 1}})
+	Equal(t, [1]any{[]int{1}}, [1]any{[]int{1}})
+	NotEqual(t, container{[]int{1}}, container{[]int{2}})
+}
+
+func TestFailMessageWithoutArguments(t *testing.T) {
+	tst := &errorCapture{}
+	Fail(tst, "error", "100% wrong")
+	if tst.errs[0].(string) != "error\n100% wrong" {
+		t.Errorf("unexpected message: %q", tst.errs[0])
 	}
 }

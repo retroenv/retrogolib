@@ -733,7 +733,7 @@ func TestPha(t *testing.T) {
 
 	b := cpu.memory.Read(StackBase + InitialStack)
 	assert.Equal(t, cpu.A, b)
-	assert.Equal(t, StackBase+InitialStack-1, cpu.SP)
+	assert.Equal(t, InitialStack-1, cpu.SP)
 }
 
 func TestPhp(t *testing.T) {

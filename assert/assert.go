@@ -4,6 +4,8 @@ package assert
 import (
 	"errors"
 	"fmt"
+	"math"
+	"math/big"
 	"reflect"
 	"strconv"
 	"strings"
@@ -26,7 +28,17 @@ func Fail(t Testing, message string, msgAndArgs ...any) {
 		var builder strings.Builder
 		builder.WriteString(message)
 		builder.WriteByte('\n')
-		fmt.Fprintf(&builder, msgAndArgs[0].(string), msgAndArgs[1:]...)
+		format, ok := msgAndArgs[0].(string)
+		switch {
+		case !ok:
+			fmt.Fprintf(&builder, "%v", msgAndArgs)
+		case len(msgAndArgs) == 1:
+			// A message without arguments is not a format string.
+			builder.WriteString(format)
+		default:
+			fmt.Fprintf(&builder, format, msgAndArgs[1:]...)
+		}
+
 		message = builder.String()
 	}
 
@@ -133,6 +145,14 @@ func ErrorIs(t Testing, err, expectedError error, msgAndArgs ...any) {
 //	var pathErr *fs.PathError
 //	assert.ErrorAs(t, err, &pathErr)
 func ErrorAs(t Testing, err error, target any, msgAndArgs ...any) {
+	// errors.As causes a panic for these targets.
+	if problem := errorAsTargetProblem(target); problem != "" {
+		t.Helper()
+		Fail(t, "Invalid ErrorAs target: "+problem, msgAndArgs...)
+
+		return
+	}
+
 	if err == nil {
 		t.Helper()
 		msg := fmt.Sprintf("Error not returned: \nexpected: error that matches %T\nactual  : nil", target)
@@ -264,6 +284,15 @@ func NotContains(t Testing, s, substr string, msgAndArgs ...any) {
 
 // Panics asserts that the function panics when called.
 func Panics(t Testing, fn func(), msgAndArgs ...any) {
+	// A call of a nil function causes a panic, but the test did not supply a
+	// function that can panic.
+	if fn == nil {
+		t.Helper()
+		Fail(t, "Function is nil", msgAndArgs...)
+
+		return
+	}
+
 	if recoverPanic(fn) != nil {
 		return
 	}
@@ -376,8 +405,18 @@ func ErrorContains(t Testing, err error, substr string, msgAndArgs ...any) {
 
 // Implements asserts that the object implements the interface.
 func Implements(t Testing, interfaceType, object any, msgAndArgs ...any) {
-	interfacePtr := reflect.TypeOf(interfaceType).Elem()
-	if reflect.TypeOf(object).Implements(interfacePtr) {
+	pointerType := reflect.TypeOf(interfaceType)
+	if pointerType == nil || pointerType.Kind() != reflect.Pointer || pointerType.Elem().Kind() != reflect.Interface {
+		t.Helper()
+		msg := fmt.Sprintf("%T is not a pointer to an interface type", interfaceType)
+		Fail(t, msg, msgAndArgs...)
+
+		return
+	}
+	interfacePtr := pointerType.Elem()
+
+	objectType := reflect.TypeOf(object)
+	if objectType != nil && objectType.Implements(interfacePtr) {
 		return
 	}
 	t.Helper()
@@ -416,9 +455,10 @@ func equal(expected, actual any) bool {
 		return isNil(expected) == isNil(actual)
 	}
 
-	// Fast path for exact equality (but only for comparable types)
-	// Check if types are comparable first to avoid panic
-	if reflect.TypeOf(expected).Comparable() && reflect.TypeOf(actual).Comparable() {
+	// Fast path for exact equality (but only for comparable values)
+	// A comparable type can hold an interface value that is not comparable.
+	// Thus check the values to avoid a panic.
+	if reflect.ValueOf(expected).Comparable() && reflect.ValueOf(actual).Comparable() {
 		if expected == actual {
 			return true
 		}
@@ -429,17 +469,42 @@ func equal(expected, actual any) bool {
 		return true
 	}
 
-	// Try type conversion as fallback
-	actualType := reflect.TypeOf(actual)
-	if actualType == nil {
-		return false
-	}
 	expectedValue := reflect.ValueOf(expected)
-	if expectedValue.IsValid() && expectedValue.Type().ConvertibleTo(actualType) {
-		return reflect.DeepEqual(expectedValue.Convert(actualType).Interface(), actual)
+	actualValue := reflect.ValueOf(actual)
+	if isNumericKind(expectedValue.Kind()) && isNumericKind(actualValue.Kind()) {
+		cmp, ok := compareNumeric(expectedValue, actualValue)
+		return ok && cmp == 0
 	}
 
-	return false
+	return convertedEqual(expectedValue, actualValue)
+}
+
+// convertedEqual reports whether expected converts to the type of actual
+// without loss of data, and whether the result equals actual.
+// A conversion of an integer to a string gives a character, not the digits.
+// Thus this function does not use it.
+func convertedEqual(expected, actual reflect.Value) bool {
+	actualType := actual.Type()
+	if isIntegerKind(expected.Kind()) && actualType.Kind() == reflect.String {
+		return false
+	}
+	if !expected.CanConvert(actualType) {
+		return false
+	}
+
+	converted := expected.Convert(actualType)
+	if !reflect.DeepEqual(converted.Interface(), actual.Interface()) {
+		return false
+	}
+
+	// A conversion that loses data does not give the initial value when it
+	// converts back. An example is a slice that is longer than the array.
+	expectedType := expected.Type()
+	if !converted.CanConvert(expectedType) {
+		return expected.Kind() == reflect.Slice && actualType.Kind() == reflect.Array &&
+			expected.Len() == actualType.Len()
+	}
+	return reflect.DeepEqual(converted.Convert(expectedType).Interface(), expected.Interface())
 }
 
 func isNil(value any) bool {
@@ -469,52 +534,9 @@ func isEmpty(value any) bool {
 	}
 }
 
-// isGreater checks if first value is greater than second, with optimized type checking.
+// isGreater checks if first value is greater than second.
 func isGreater(first, second any) bool {
-	// Fast path for common numeric types
-	switch f := first.(type) {
-	case int:
-		if s, ok := second.(int); ok {
-			return f > s
-		}
-
-	case int64:
-		if s, ok := second.(int64); ok {
-			return f > s
-		}
-
-	case float64:
-		if s, ok := second.(float64); ok {
-			return f > s
-		}
-
-	case string:
-		if s, ok := second.(string); ok {
-			return f > s
-		}
-	}
-
-	// Fallback to reflection for other types
-	fv := reflect.ValueOf(first)
-	sv := reflect.ValueOf(second)
-
-	// Type compatibility check
-	if fv.Kind() != sv.Kind() {
-		return false
-	}
-
-	switch fv.Kind() {
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return fv.Int() > sv.Int()
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		return fv.Uint() > sv.Uint()
-	case reflect.Float32, reflect.Float64:
-		return fv.Float() > sv.Float()
-	case reflect.String:
-		return fv.String() > sv.String()
-	default:
-		return false
-	}
+	return isLess(second, first)
 }
 
 // tryFastPathLess attempts a fast-path comparison for common types.
@@ -563,7 +585,8 @@ func isLess(first, second any) bool {
 
 	// Handle numeric comparisons across different types
 	if isNumericKind(fv.Kind()) && isNumericKind(sv.Kind()) {
-		return compareNumeric(fv, sv) < 0
+		cmp, ok := compareNumeric(fv, sv)
+		return ok && cmp < 0
 	}
 
 	// Type compatibility check for non-numeric types
@@ -642,21 +665,29 @@ func compareMixedUnsignedSigned(unsigned uint64, signed int64) int {
 	return compareUint64(unsigned, uint64(signed))
 }
 
-// toFloat64 converts a reflect.Value to float64.
-func toFloat64(v reflect.Value, isFloat, isSigned bool) float64 {
+// toBigFloat converts a numeric reflect.Value to a big.Float without loss of
+// data. It returns false for NaN, because NaN has no order.
+func toBigFloat(v reflect.Value) (*big.Float, bool) {
 	switch {
-	case isFloat:
-		return v.Float()
-	case isSigned:
-		return float64(v.Int())
+	case isFloatKind(v.Kind()):
+		f := v.Float()
+		if math.IsNaN(f) {
+			return nil, false
+		}
+		return new(big.Float).SetFloat64(f), true
+
+	case isSignedKind(v.Kind()):
+		return new(big.Float).SetInt64(v.Int()), true
+
 	default:
-		return float64(v.Uint())
+		return new(big.Float).SetUint64(v.Uint()), true
 	}
 }
 
-// compareNumeric compares two numeric values, returning -1, 0, or 1.
-// Handles cross-type comparisons between signed, unsigned, and float types.
-func compareNumeric(fv, sv reflect.Value) int {
+// compareNumeric compares two numeric values exactly and returns -1, 0, or 1.
+// It compares signed, unsigned, and float types with each other. It returns
+// false when a value is NaN.
+func compareNumeric(fv, sv reflect.Value) (int, bool) {
 	fk := fv.Kind()
 	sk := sv.Kind()
 	fSigned := isSignedKind(fk)
@@ -664,27 +695,41 @@ func compareNumeric(fv, sv reflect.Value) int {
 	fFloat := isFloatKind(fk)
 	sFloat := isFloatKind(sk)
 
-	// If either is float, compare as float64
+	// A float64 holds each float32 value exactly.
+	if fFloat && sFloat {
+		f := fv.Float()
+		s := sv.Float()
+		if math.IsNaN(f) || math.IsNaN(s) {
+			return 0, false
+		}
+		return compareFloat64(f, s), true
+	}
+
+	// A float64 does not hold all 64-bit integers. Thus compare an integer
+	// with a float as big.Float values.
 	if fFloat || sFloat {
-		f := toFloat64(fv, fFloat, fSigned)
-		s := toFloat64(sv, sFloat, sSigned)
-		return compareFloat64(f, s)
+		f, fOK := toBigFloat(fv)
+		s, sOK := toBigFloat(sv)
+		if !fOK || !sOK {
+			return 0, false
+		}
+		return f.Cmp(s), true
 	}
 
 	// Both are integers (signed or unsigned)
 	if fSigned && sSigned {
-		return compareInt64(fv.Int(), sv.Int())
+		return compareInt64(fv.Int(), sv.Int()), true
 	}
 
 	if !fSigned && !sSigned {
-		return compareUint64(fv.Uint(), sv.Uint())
+		return compareUint64(fv.Uint(), sv.Uint()), true
 	}
 
 	// Mixed signed/unsigned - need careful handling
 	if fSigned {
-		return compareMixedSignedUnsigned(fv.Int(), sv.Uint())
+		return compareMixedSignedUnsigned(fv.Int(), sv.Uint()), true
 	}
-	return compareMixedUnsignedSigned(fv.Uint(), sv.Int())
+	return compareMixedUnsignedSigned(fv.Uint(), sv.Int()), true
 }
 
 // isSignedKind returns true if the kind is a signed integer type.
@@ -697,7 +742,39 @@ func isSignedKind(k reflect.Kind) bool {
 	}
 }
 
+// isIntegerKind returns true if the kind is a signed or unsigned integer type.
+func isIntegerKind(k reflect.Kind) bool {
+	switch k {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		return true
+	default:
+		return false
+	}
+}
+
 // isFloatKind returns true if the kind is a floating point type.
 func isFloatKind(k reflect.Kind) bool {
 	return k == reflect.Float32 || k == reflect.Float64
+}
+
+// errorAsTargetProblem returns why errors.As cannot use the target, or an
+// empty string if it can. The target must be a non-nil pointer to an
+// interface type or to a type that implements error.
+func errorAsTargetProblem(target any) string {
+	if target == nil {
+		return "target is nil"
+	}
+
+	value := reflect.ValueOf(target)
+	if value.Kind() != reflect.Pointer || value.IsNil() {
+		return fmt.Sprintf("target %T is not a non-nil pointer", target)
+	}
+
+	elem := value.Type().Elem()
+	if elem.Kind() != reflect.Interface && !elem.Implements(reflect.TypeFor[error]()) {
+		return fmt.Sprintf("target %T does not point to an interface or an error type", target)
+	}
+
+	return ""
 }

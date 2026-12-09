@@ -30,6 +30,13 @@ Equality and Comparison:
   - Less: Asserts first value is less than second
   - LessOrEqual: Asserts first value is less than or equal to second
 
+Equal and the comparison assertions compare numbers of different types by
+value, without loss of precision. Thus 42 equals int64(42), but 256 does not
+equal uint8(0), and 1.5 is not less than or equal to 1. NaN is not equal to a
+value. For other types, Equal converts the expected value to the type of the
+actual value only when the conversion loses no data. It does not convert an
+integer to a string.
+
 Boolean Assertions:
   - True: Asserts value is true
   - False: Asserts value is false
