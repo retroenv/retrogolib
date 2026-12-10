@@ -1,6 +1,7 @@
 package dynlib
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"sync"
@@ -22,6 +23,30 @@ func LoadFunctions(name string, imports map[string]any) (uintptr, error) {
 		return 0, fmt.Errorf("registering functions: %w", err)
 	}
 	return lib, nil
+}
+
+// ErrNoLibraryNames is returned by LoadFirst for an empty list of names.
+var ErrNoLibraryNames = errors.New("no library names")
+
+// LoadFirst registers the functions from the first library in names that
+// supplies all of them. If all libraries fail, the error contains the error of
+// each library. For an empty list, LoadFirst returns ErrNoLibraryNames.
+func LoadFirst(names []string, imports map[string]any) error {
+	if len(names) == 0 {
+		return ErrNoLibraryNames
+	}
+
+	var errs []error
+
+	for _, name := range names {
+		_, err := LoadFunctions(name, imports)
+		if err == nil {
+			return nil
+		}
+		errs = append(errs, fmt.Errorf("library %q: %w", name, err))
+	}
+
+	return errors.Join(errs...)
 }
 
 // Libraries stay loaded for the lifetime of their registered Go functions.

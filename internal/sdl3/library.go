@@ -26,16 +26,10 @@ func LoadFunctions(imports map[string]any) error {
 		return fmt.Errorf("SDL3 is not supported on GOOS=%s", runtime.GOOS)
 	}
 
-	var lastErr error
-	for _, name := range names {
-		if _, err := dynlib.LoadFunctions(name, imports); err != nil {
-			lastErr = err
-			continue
-		}
-		return nil
+	if err := dynlib.LoadFirst(names, imports); err != nil {
+		return fmt.Errorf("loading SDL3: %w", err)
 	}
-
-	return fmt.Errorf("loading SDL3: %w", lastErr)
+	return nil
 }
 
 // Acquire initializes the requested subsystems and returns an idempotent release.
