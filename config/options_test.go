@@ -161,6 +161,8 @@ func TestParseReaderLimitsAndErrors(t *testing.T) {
 	_, err := Parse(strings.NewReader(strings.Repeat(" ", maxConfigSize+1)), Options{})
 	assert.ErrorIs(t, err, ErrConfigTooLarge)
 	_, err = Parse(strings.NewReader(strings.Repeat("\n", maxLines)), Options{})
+	assert.NoError(t, err)
+	_, err = Parse(strings.NewReader(strings.Repeat("\n", maxLines+1)), Options{})
 	assert.ErrorIs(t, err, ErrTooManyLines)
 	_, err = Parse(failedReader{}, Options{})
 	assert.ErrorIs(t, err, io.ErrUnexpectedEOF)

@@ -76,19 +76,12 @@ func (c *Config) parseTag(tag, parentSection string) TagInfo {
 	return info
 }
 
-// parseDottedPath parses a dotted path like "cpu.registers.accumulator" into section and key.
+// parseDottedPath parses a dotted path like "cpu.registers.accumulator" into
+// section and key. The last part is the key, and the parts before it are the
+// section. The path must contain a dot.
 func (c *Config) parseDottedPath(path string) (section, key string) {
-	// For deep paths like "cpu.registers.accumulator", we need to split properly
-	// The last part is the key, everything before is the section
 	lastDot := strings.LastIndex(path, ".")
-	if lastDot != -1 {
-		return c.normalizeName(path[:lastDot]), c.normalizeName(path[lastDot+1:])
-	}
-
-	// Fallback to original logic (should not happen since caller checked Contains)
-	pathParts := strings.SplitN(path, ".", 2)
-
-	return c.normalizeName(pathParts[0]), c.normalizeName(pathParts[1])
+	return c.normalizeName(path[:lastDot]), c.normalizeName(path[lastDot+1:])
 }
 
 // parseSimplePath parses a simple path (no dots) into section and key.
@@ -117,13 +110,32 @@ func (c *Config) generateFieldTag(fieldName, parentSection string, isStruct bool
 
 // updateValue updates a configuration value with type conversion.
 func (c *Config) updateValue(sectionName, key string, value any) error {
+	configValue, err := c.convertToValue(value)
+	if err != nil {
+		return fmt.Errorf("converting value for %s.%s: %w", sectionName, key, err)
+	}
+	// A raw value is written without quotes. Reject a value that does not load
+	// again as the same text.
+	if c.options.RawValues {
+		if problem := c.rawValueProblem(sectionName, configValue.Raw); problem != "" {
+			return fmt.Errorf("%w: raw value for %s.%s %s", ErrUnsupportedType, sectionName, key, problem)
+		}
+	}
+
+	if c.sections == nil {
+		c.sections = make(map[string]Section)
+	}
+
 	if c.sections[sectionName] == nil {
 		c.sections[sectionName] = make(Section)
 	}
 
-	configValue, err := c.convertToValue(value)
-	if err != nil {
-		return fmt.Errorf("converting value for %s.%s: %w", sectionName, key, err)
+	// Keep the hexadecimal notation of a loaded value.
+	if c.sections[sectionName][key].vtype == hexType && configValue.vtype == intType {
+		if number, ok := configValue.parsed.(int); ok && number >= 0 {
+			configValue.Raw = fmt.Sprintf("0x%X", number)
+			configValue.vtype = hexType
+		}
 	}
 
 	c.sections[sectionName][key] = configValue
@@ -267,7 +279,11 @@ func (c *Config) unmarshalField(fieldValue reflect.Value, value Value) error {
 		if value.vtype != intType && value.vtype != hexType {
 			return fmt.Errorf("expected int, got %s: %w", value.vtype, ErrTypeMismatch)
 		}
-		fieldValue.SetInt(int64(value.parsed.(int)))
+		number := int64(value.parsed.(int))
+		if fieldValue.OverflowInt(number) {
+			return fmt.Errorf("value %d overflows %s: %w", number, fieldType, ErrTypeMismatch)
+		}
+		fieldValue.SetInt(number)
 
 	case reflect.Bool:
 		if value.vtype != boolType {
@@ -279,11 +295,17 @@ func (c *Config) unmarshalField(fieldValue reflect.Value, value Value) error {
 		if value.vtype != floatType && value.vtype != intType {
 			return fmt.Errorf("expected float, got %s: %w", value.vtype, ErrTypeMismatch)
 		}
+		var number float64
 		if value.vtype == intType {
-			fieldValue.SetFloat(float64(value.parsed.(int)))
+			number = float64(value.parsed.(int))
 		} else {
-			fieldValue.SetFloat(value.parsed.(float64))
+			number = value.parsed.(float64)
 		}
+
+		if fieldValue.OverflowFloat(number) {
+			return fmt.Errorf("value %g overflows %s: %w", number, fieldType, ErrTypeMismatch)
+		}
+		fieldValue.SetFloat(number)
 
 	default:
 		return fmt.Errorf("unsupported field type %s: %w", fieldType, ErrUnsupportedType)
@@ -439,57 +461,25 @@ func (c *Config) parseDefaultValue(defaultStr string, fieldType reflect.Type) (V
 }
 
 // convertToValue converts a Go value to a Config value.
+// It uses the kind of the value, so it also accepts named types.
 func (c *Config) convertToValue(val any) (Value, error) {
-	switch v := val.(type) {
-	case string:
-		return Value{
-			Raw:    v,
-			parsed: v,
-			vtype:  stringType,
-		}, nil
+	rv := reflect.ValueOf(val)
+	switch rv.Kind() {
+	case reflect.String:
+		v := rv.String()
+		return newValue(v, v, stringType), nil
 
-	case int:
-		return Value{
-			Raw:    strconv.Itoa(v),
-			parsed: v,
-			vtype:  intType,
-		}, nil
+	case reflect.Int, reflect.Int32, reflect.Int64:
+		v := int(rv.Int())
+		return newValue(strconv.Itoa(v), v, intType), nil
 
-	case int32:
-		return Value{
-			Raw:    strconv.Itoa(int(v)),
-			parsed: int(v),
-			vtype:  intType,
-		}, nil
+	case reflect.Bool:
+		v := rv.Bool()
+		return newValue(strconv.FormatBool(v), v, boolType), nil
 
-	case int64:
-		return Value{
-			Raw:    strconv.Itoa(int(v)),
-			parsed: int(v),
-			vtype:  intType,
-		}, nil
-
-	case bool:
-		return Value{
-			Raw:    strconv.FormatBool(v),
-			parsed: v,
-			vtype:  boolType,
-		}, nil
-
-	case float64:
-		return Value{
-			Raw:    strconv.FormatFloat(v, 'g', -1, 64),
-			parsed: v,
-			vtype:  floatType,
-		}, nil
-
-	case float32:
-		f64 := float64(v)
-		return Value{
-			Raw:    strconv.FormatFloat(f64, 'g', -1, 32),
-			parsed: f64,
-			vtype:  floatType,
-		}, nil
+	case reflect.Float32, reflect.Float64:
+		v := rv.Float()
+		return newValue(strconv.FormatFloat(v, 'g', -1, rv.Type().Bits()), v, floatType), nil
 
 	default:
 		return Value{}, fmt.Errorf("%w: %T", ErrUnsupportedType, val)

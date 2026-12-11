@@ -21,7 +21,8 @@ func TestOpenSave(t *testing.T) {
 	assert.NoError(t, cfg.Save())
 	data, err := os.ReadFile(filename)
 	assert.NoError(t, err)
-	assert.Equal(t, "[Server]\nPort = 3\nport = 2\n", string(data))
+	// The unchanged line and the missing final line break stay.
+	assert.Equal(t, "[Server]\nPort = 3\nport=2", string(data))
 }
 
 func TestOpenErrors(t *testing.T) {

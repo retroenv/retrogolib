@@ -3,9 +3,9 @@ package config
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/retroenv/retrogolib/set"
 )
@@ -31,7 +31,12 @@ func newValue(raw string, parsed any, valueType ValueType) Value {
 // parse parses the configuration data.
 func (p *parser) parse() error {
 	content := string(p.data)
+	p.config.noFinalNewline = content != "" && !strings.HasSuffix(content, "\n")
 	lines := strings.Split(content, "\n")
+	// The last line terminator does not start a new line.
+	if lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
 
 	if len(lines) > maxLines {
 		return fmt.Errorf("%w: %d exceeds limit of %d", ErrTooManyLines, len(lines), maxLines)
@@ -41,7 +46,9 @@ func (p *parser) parse() error {
 		p.line = i + 1
 		// Accept a UTF-8 byte order mark only at the start of the input.
 		if i == 0 {
-			line = strings.TrimPrefix(line, "\uFEFF")
+			var found bool
+			line, found = strings.CutPrefix(line, "\uFEFF")
+			p.config.byteOrderMark = found
 		}
 
 		if err := p.parseLine(line); err != nil {
@@ -73,15 +80,18 @@ func (p *parser) parseLine(line string) error {
 		Section: p.currentSection,
 	}
 
+	// A comment character can have more than one byte.
+	first, size := utf8.DecodeRuneInString(trimmed)
+
 	switch {
 	case trimmed == "":
 		element.Type = emptyLineElement
 
-	case strings.ContainsRune(p.config.options.CommentPrefixes, rune(trimmed[0])):
+	case strings.ContainsRune(p.config.options.CommentPrefixes, first):
 		element.Type = commentElement
 		comment := Comment{
 			Line:    p.line,
-			Text:    strings.TrimSpace(trimmed[1:]),
+			Text:    strings.TrimSpace(trimmed[size:]),
 			Section: p.currentSection,
 		}
 		p.config.comments = append(p.config.comments, comment)
@@ -113,6 +123,11 @@ func (p *parser) parseSection(trimmed string, element *StructureElement) error {
 	if sectionName == "" {
 		return errors.New("empty section name")
 	}
+	// A bracket in the name is usually the rest of a comment, for example in
+	// "[a] # see [b]" without InlineComments.
+	if strings.ContainsAny(sectionName, "[]") {
+		return fmt.Errorf("invalid section name %q: a section name cannot contain [ or ]", sectionName)
+	}
 
 	if len(sectionName) > maxNameLength {
 		return fmt.Errorf("%w: %d characters exceeds limit of %d", ErrSectionNameTooLong, len(sectionName), maxNameLength)
@@ -139,31 +154,26 @@ func (p *parser) parseSection(trimmed string, element *StructureElement) error {
 	return nil
 }
 
-// parseKeyValue parses a key-value pair.
+// parseKeyValue parses a key-value pair. The line must contain "=".
 func (p *parser) parseKeyValue(line string, element *StructureElement) error {
-	parts := strings.SplitN(line, "=", 2)
-	if len(parts) != 2 {
-		return fmt.Errorf("invalid key-value format: %s", line)
-	}
-
-	key := strings.TrimSpace(parts[0])
-	valueStr := strings.TrimSpace(parts[1])
+	keyStr, valueStr, _ := strings.Cut(line, "=")
+	key := strings.TrimSpace(keyStr)
+	valueStr = strings.TrimSpace(valueStr)
 
 	if key == "" {
 		return errors.New("empty key name")
 	}
-	if len(key) > maxNameLength {
-		return fmt.Errorf("%w: %d characters exceeds limit of %d", ErrKeyNameTooLong, len(key), maxNameLength)
-	}
 
-	// Allow root-level keys (when currentSection is empty)
+	// Root-level keys have the empty section name.
 	sectionName := p.currentSection
-	if sectionName == "" {
-		sectionName = "" // Use empty string for root-level keys
-	}
 
+	// The limit applies to the stored name, because Save writes this name.
 	normalizedKey := p.config.normalizeName(key)
-	keyItem := "key:" + sectionName + ":" + normalizedKey
+	if len(normalizedKey) > maxNameLength {
+		return fmt.Errorf("%w: %d characters exceeds limit of %d", ErrKeyNameTooLong, len(normalizedKey), maxNameLength)
+	}
+	// A name cannot contain a newline, so it is a safe separator.
+	keyItem := "key:" + sectionName + "\n" + normalizedKey
 	if p.seenItems.Contains(keyItem) {
 		firstLine := p.itemLines[keyItem]
 		if sectionName == "" {
@@ -180,10 +190,7 @@ func (p *parser) parseKeyValue(line string, element *StructureElement) error {
 	element.Section = sectionName
 
 	// Literal sections keep comment characters in values, using the configured case policy.
-	if p.config.options.InlineComments && !slices.ContainsFunc(p.config.options.LiteralSections, func(section string) bool {
-		return p.config.normalizeName(section) == sectionName
-	}) {
-
+	if p.config.stripsInlineComments(sectionName) {
 		clean := stripInlineComment(valueStr, p.config.options.CommentPrefixes)
 		// Retain the removed suffix so Save can restore the trailing comment.
 		element.InlineComment = strings.TrimSpace(valueStr[len(clean):])
@@ -200,6 +207,7 @@ func (p *parser) parseKeyValue(line string, element *StructureElement) error {
 	}
 
 	p.config.sections[sectionName][normalizedKey] = value
+	element.value = value
 
 	return nil
 }

@@ -2,6 +2,7 @@ package config
 
 import (
 	"iter"
+	"slices"
 	"strings"
 )
 
@@ -76,6 +77,8 @@ type StructureElement struct {
 	Content       string      // Original content
 	Section       string      // Current section context
 	Key           string      // Key name (for KeyValue elements)
+
+	value Value // Loaded value; Save keeps Content while the value is unchanged.
 }
 
 // Config represents a loaded configuration with sections and values.
@@ -85,6 +88,9 @@ type Config struct {
 	filename  string
 	comments  []Comment          // Preserved comments from original file
 	structure []StructureElement // Original file structure for write operations
+
+	byteOrderMark  bool // The loaded data starts with a UTF-8 byte order mark.
+	noFinalNewline bool // The last loaded line has no line terminator.
 }
 
 // TagInfo contains parsed tag information including default values and required flag.
@@ -156,4 +162,32 @@ func (c *Config) normalizeName(name string) string {
 		return name
 	}
 	return strings.ToLower(name)
+}
+
+// stripsInlineComments reports whether the parser removes inline comments
+// from the values of the section. The section name must be normalized.
+func (c *Config) stripsInlineComments(section string) bool {
+	if !c.options.InlineComments {
+		return false
+	}
+
+	isSection := func(name string) bool {
+		return c.normalizeName(name) == section
+	}
+	return !slices.ContainsFunc(c.options.LiteralSections, isSection)
+}
+
+// rawValueProblem returns why the parser would load a raw value as a
+// different text, or an empty string if it loads the same text.
+func (c *Config) rawValueProblem(section, raw string) string {
+	switch {
+	case strings.ContainsAny(raw, "\r\n"):
+		return "contains a line break"
+	case strings.TrimSpace(raw) != raw:
+		return "has spaces at its ends"
+	case c.stripsInlineComments(section) && stripInlineComment(raw, c.options.CommentPrefixes) != raw:
+		return "contains an inline comment"
+	default:
+		return ""
+	}
 }

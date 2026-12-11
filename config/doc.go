@@ -42,6 +42,11 @@
 // keys. The zero Options value keeps the original parsing behavior. Parse
 // accepts a leading UTF-8 BOM and enforces the existing 10 MiB/100,000-line limits.
 //
+// With RawValues, Marshal returns ErrUnsupportedType for a value that does not
+// load again as the same text: a value with a line break or with spaces at its
+// ends, and, with InlineComments, a value with a comment character outside
+// double quotes.
+//
 // # Comment Preservation
 //
 // For write operations that preserve comments and formatting:
@@ -60,6 +65,10 @@
 //	// Save preserving all original comments
 //	configObj.Save()
 //
+// A save keeps the bytes of each loaded line whose value did not change, also
+// after a Marshal of the same value. Save writes a changed or new value in a
+// standard format, for example `key = "text"` and `key = 0x1F`.
+//
 // # Configuration Format
 //
 // The configuration format supports sections, key-value pairs, and comments:
@@ -76,6 +85,9 @@
 //	code_base_address = 0x8000
 //	ram_end_address = 0x0FFF
 //
+// A section name cannot contain [ or ]. Without InlineComments, Parse thus
+// rejects the line "[a] # see [b]".
+//
 // # Supported Types
 //
 // - String: quoted or unquoted values
@@ -83,6 +95,11 @@
 // - Boolean: true/false
 // - Float: decimal numbers with dot
 // - Hex: numbers with 0x prefix
+//
+// An unquoted value that parses as a boolean or a number is not a string. For
+// example, true, 0x10, 1e5, inf, and nan are not strings, and Unmarshal
+// returns ErrTypeMismatch for a string field with such a value. Use quotes
+// for such a string, for example "1e5".
 //
 // # Struct Tags
 //
@@ -101,8 +118,8 @@
 // Fields without config tags are automatically mapped using lowercase field names:
 //
 //	type AppConfig struct {
-//	    Name     string          // Automatically maps to global.name
-//	    Port     int             // Automatically maps to global.port
+//	    Name     string          // Automatically maps to the root key name
+//	    Port     int             // Automatically maps to the root key port
 //	    Database DatabaseConfig  // Uses "database" as section name
 //	}
 //
@@ -112,7 +129,7 @@
 //	}
 //
 // Automatic mapping rules:
-// - Simple fields map to "global.fieldname" (all lowercase)
+// - Simple fields of the top struct map to root keys, which have no section
 // - Nested struct fields use the field name as the section name
 // - Fields with `config:"-"` are ignored
 // - Explicit struct tags override automatic mapping
@@ -141,6 +158,9 @@
 // - Boolean: "true" or "false"
 // - Float: decimal numbers with dot (e.g., "3.14")
 // - Hex: hexadecimal with 0x prefix (e.g., "0xFF")
+//
+// A default value ends at the next comma. Thus a default value cannot contain
+// a comma: `default=a,b` gives the default value "a".
 //
 // # Required Fields
 //
