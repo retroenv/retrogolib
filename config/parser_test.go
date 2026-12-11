@@ -139,6 +139,7 @@ false_val = false`
 func TestParser_InvalidSyntax(t *testing.T) {
 	tests := []struct {
 		name string
+
 		data string
 	}{
 		{"empty section name", "[]\nkey = value"},

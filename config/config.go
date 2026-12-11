@@ -9,26 +9,27 @@ import (
 // Options controls parsing. The zero value preserves case-insensitive names,
 // typed values, hash comments, and rejection of repeated sections.
 type Options struct {
+	AllowRepeatedSections bool // Reopening a section still rejects duplicate keys.
 	CaseSensitive         bool
-	RawValues             bool     // Preserve values as strings, including quotes and escape sequences.
-	CommentPrefixes       string   // Individual comment characters; empty defaults to "#".
-	InlineComments        bool     // Recognize comment characters outside quoted values and after section headers.
-	LiteralSections       []string // Preserve comment characters in these sections' values; follows CaseSensitive.
-	AllowRepeatedSections bool     // Reopening a section still rejects duplicate keys.
+	RawValues             bool // Preserve values as strings, including quotes and escape sequences.
+
+	CommentPrefixes string   // Individual comment characters; empty defaults to "#".
+	InlineComments  bool     // Recognize comment characters outside quoted values and after section headers.
+	LiteralSections []string // Preserve comment characters in these sections' values; follows CaseSensitive.
 }
 
 // Entry is a parsed key/value pair with its source location.
 type Entry struct {
-	Section string
 	Key     string
-	Value   Value
 	Line    int
+	Section string
+	Value   Value
 }
 
 // SectionInfo identifies a section header in source order.
 type SectionInfo struct {
-	Name string
 	Line int
+	Name string
 }
 
 // ValueType represents the type of configuration value.
@@ -54,7 +55,8 @@ const (
 
 // Value represents a configuration value with type information.
 type Value struct {
-	Raw    string
+	Raw string
+
 	parsed any
 	vtype  ValueType
 }
@@ -65,27 +67,29 @@ type Section map[string]Value
 // Comment represents a comment in the configuration file.
 type Comment struct {
 	Line    int    // Line number where comment appears
-	Text    string // Comment text without its prefix character
 	Section string // Section this comment belongs to (empty for global)
+	Text    string // Comment text without its prefix character
 }
 
 // StructureElement represents an element in the original file structure.
 type StructureElement struct {
-	InlineComment string      // Trailing comment retained when inline comments are enabled.
-	Type          ElementType // Comment, Section, KeyValue, EmptyLine
-	Line          int         // Original line number
-	Content       string      // Original content
-	Section       string      // Current section context
-	Key           string      // Key name (for KeyValue elements)
+	Key     string      // Key name (for KeyValue elements)
+	Line    int         // Original line number
+	Section string      // Current section context
+	Type    ElementType // Comment, Section, KeyValue, EmptyLine
+
+	Content       string // Original content
+	InlineComment string // Trailing comment retained when inline comments are enabled.
 
 	value Value // Loaded value; Save keeps Content while the value is unchanged.
 }
 
 // Config represents a loaded configuration with sections and values.
 type Config struct {
-	options   Options
-	sections  map[string]Section
-	filename  string
+	filename string
+	options  Options
+	sections map[string]Section
+
 	comments  []Comment          // Preserved comments from original file
 	structure []StructureElement // Original file structure for write operations
 
@@ -95,8 +99,9 @@ type Config struct {
 
 // TagInfo contains parsed tag information including default values and required flag.
 type TagInfo struct {
-	Section      string
-	Key          string
+	Key     string
+	Section string
+
 	DefaultValue string
 	HasDefault   bool
 	Required     bool

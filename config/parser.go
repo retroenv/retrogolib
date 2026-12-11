@@ -12,12 +12,14 @@ import (
 
 // parser handles parsing configuration data with structure tracking.
 type parser struct {
-	data           []byte
-	line           int
-	config         *Config
+	config *Config
+	data   []byte
+
 	currentSection string
-	seenItems      set.Set[string] // Track seen sections and keys using composite keys
-	itemLines      map[string]int  // Track line numbers for sections and keys
+	line           int
+
+	itemLines map[string]int  // Track line numbers for sections and keys
+	seenItems set.Set[string] // Track seen sections and keys using composite keys
 }
 
 func newValue(raw string, parsed any, valueType ValueType) Value {

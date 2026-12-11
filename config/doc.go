@@ -10,8 +10,8 @@
 //
 //	type AppConfig struct {
 //	    CPU   string `config:"emulation.cpu"`
-//	    Speed int    `config:"emulation.speed"`
 //	    Debug bool   `config:"emulation.debug"`
+//	    Speed int    `config:"emulation.speed"`
 //	}
 //
 //	var cfg AppConfig
@@ -108,6 +108,7 @@
 //	type Config struct {
 //	    Name    string `config:"section.key"`     // Maps to [section] key = value
 //	    Timeout int    `config:"timeout"`         // Maps to current section
+//
 //	    Section struct {
 //	        Value string `config:"value"`         // Maps to nested section
 //	    } `config:"section"`
@@ -120,6 +121,7 @@
 //	type AppConfig struct {
 //	    Name     string          // Automatically maps to the root key name
 //	    Port     int             // Automatically maps to the root key port
+//
 //	    Database DatabaseConfig  // Uses "database" as section name
 //	}
 //
@@ -140,11 +142,12 @@
 //
 //	type AppConfig struct {
 //	    CPU        string  `config:"emulation.cpu,default=6502"`
-//	    Speed      int     `config:"emulation.speed,default=1789773"`
 //	    Debug      bool    `config:"emulation.debug,default=false"`
-//	    Volume     float64 `config:"audio.volume,default=0.8"`
+//	    Speed      int     `config:"emulation.speed,default=1789773"`
+//
 //	    BaseAddr   int     `config:"nes.base_address,default=0x8000"`
 //	    Required   string  `config:"required.field"`                    // No default, must be present
+//	    Volume     float64 `config:"audio.volume,default=0.8"`
 //	}
 //
 // Default values are applied when:
@@ -167,9 +170,10 @@
 // Mark fields as required to enforce their presence during configuration loading:
 //
 //	type AppConfig struct {
-//	    DatabaseURL string  `config:"db.url,required"`
 //	    APIKey      string  `config:"api.key,required"`
+//	    DatabaseURL string  `config:"db.url,required"`
 //	    Port        int     `config:"server.port,required,default=8080"`
+//
 //	    Optional    string  `config:"optional.setting"`                    // Not required
 //	}
 //

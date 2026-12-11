@@ -30,7 +30,8 @@ func TestOpenErrors(t *testing.T) {
 	_, err := Open(filename, Options{})
 	assert.ErrorIs(t, err, os.ErrNotExist)
 	for _, tt := range []struct {
-		name  string
+		name string
+
 		input string
 		want  error
 	}{

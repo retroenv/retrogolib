@@ -20,10 +20,11 @@ debug = true
 code_base_address = 0x8000`
 
 	type AppConfig struct {
-		CPU          string `config:"emulation.cpu"`
-		Speed        int    `config:"emulation.speed"`
-		Debug        bool   `config:"emulation.debug"`
-		CodeBaseAddr int    `config:"nes.code_base_address"`
+		CPU   string `config:"emulation.cpu"`
+		Debug bool   `config:"emulation.debug"`
+		Speed int    `config:"emulation.speed"`
+
+		CodeBaseAddr int `config:"nes.code_base_address"`
 	}
 
 	var cfg AppConfig
@@ -100,8 +101,8 @@ debug = false`
 
 	type AppConfig struct {
 		CPU   string `config:"emulation.cpu"`
-		Speed int    `config:"emulation.speed"`
 		Debug bool   `config:"emulation.debug"`
+		Speed int    `config:"emulation.speed"`
 	}
 
 	// Load current values
@@ -152,9 +153,10 @@ old_key = "old_value"`
 	}
 
 	type ExtendedConfig struct {
-		OldKey string `config:"existing.old_key"`
 		NewKey string `config:"existing.new_key"`
-		NewVal int    `config:"new_section.value"`
+		OldKey string `config:"existing.old_key"`
+
+		NewVal int `config:"new_section.value"`
 	}
 
 	extended := ExtendedConfig{
@@ -232,12 +234,12 @@ float_val = 3.14159`
 	}
 
 	type TypesConfig struct {
-		StrQuoted   string  `config:"types.str_quoted"`
-		StrUnquoted string  `config:"types.str_unquoted"`
-		Integer     int     `config:"types.integer"`
-		HexValue    int     `config:"types.hex_value"`
 		Boolean     bool    `config:"types.boolean"`
 		FloatVal    float64 `config:"types.float_val"`
+		HexValue    int     `config:"types.hex_value"`
+		Integer     int     `config:"types.integer"`
+		StrQuoted   string  `config:"types.str_quoted"`
+		StrUnquoted string  `config:"types.str_unquoted"`
 	}
 
 	var cfg TypesConfig
@@ -263,12 +265,13 @@ float_val = 3.14159`
 func ExampleConfig_defaultValues() {
 	// Configuration struct with default values
 	type GameConfig struct {
-		CPU      string  `config:"emulation.cpu,default=6502"`
-		Speed    int     `config:"emulation.speed,default=1789773"`
-		Debug    bool    `config:"emulation.debug,default=false"`
-		Volume   float64 `config:"audio.volume,default=0.8"`
+		CPU   string `config:"emulation.cpu,default=6502"`
+		Debug bool   `config:"emulation.debug,default=false"`
+		Speed int    `config:"emulation.speed,default=1789773"`
+
 		BaseAddr int     `config:"memory.base_address,default=0x8000"`
 		Optional string  `config:"optional.setting"` // No default
+		Volume   float64 `config:"audio.volume,default=0.8"`
 	}
 
 	// Example 1: Empty config file - all defaults applied
@@ -325,11 +328,11 @@ volume = 0.5`
 func ExampleConfig_requiredFields() {
 	// Configuration struct with required fields
 	type ServerConfig struct {
-		DatabaseURL string `config:"db.url,required"`
 		APIKey      string `config:"api.key,required"`
-		Port        int    `config:"server.port,required,default=8080"`
+		DatabaseURL string `config:"db.url,required"`
 		Debug       bool   `config:"debug"`                  // Optional
 		LogLevel    string `config:"log.level,default=info"` // Optional with default
+		Port        int    `config:"server.port,required,default=8080"`
 	}
 
 	// Example 1: Valid configuration with all required fields
@@ -416,11 +419,12 @@ port = 6379`
 	}
 
 	type AppConfig struct {
-		Name     string         // Automatically maps to root-level name
-		Port     int            // Automatically maps to root-level port
-		Debug    bool           // Automatically maps to root-level debug
-		Database DatabaseConfig // Uses "database" as section name
+		Debug bool   // Automatically maps to root-level debug
+		Name  string // Automatically maps to root-level name
+		Port  int    // Automatically maps to root-level port
+
 		Cache    CacheConfig    // Uses "cache" as section name
+		Database DatabaseConfig // Uses "database" as section name
 	}
 
 	var cfg AppConfig

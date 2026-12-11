@@ -61,15 +61,16 @@ func TestMarshalRawValueLoadsAgain(t *testing.T) {
 	}
 
 	tests := []struct {
-		name  string
-		value string
+		name string
+
 		valid bool
+		value string
 	}{
-		{"plain", `x "y # z"`, true},
-		{"comment", "x # y", false},
-		{"leading space", " x", false},
-		{"trailing space", "x ", false},
-		{"line break", "x\ny", false},
+		{"plain", true, `x "y # z"`},
+		{"comment", false, "x # y"},
+		{"leading space", false, " x"},
+		{"trailing space", false, "x "},
+		{"line break", false, "x\ny"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

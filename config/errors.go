@@ -23,25 +23,28 @@ var (
 // MarshalError represents errors during struct marshaling.
 type MarshalError struct {
 	Field   string
-	Section string
 	Key     string
-	Err     error
+	Section string
+
+	Err error
 }
 
 // UnmarshalError represents errors during struct unmarshalling.
 type UnmarshalError struct {
 	Field   string
-	Section string
 	Key     string
-	Err     error
+	Section string
+
+	Err error
 }
 
 // ParseError represents parsing errors with location information.
 type ParseError struct {
 	Line int
 	Pos  int
-	Msg  string
-	Err  error
+
+	Err error
+	Msg string
 }
 
 func (e *MarshalError) Error() string {

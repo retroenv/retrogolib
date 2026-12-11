@@ -23,9 +23,9 @@ func TestCaseSensitiveNames(t *testing.T) {
 	assert.Equal(t, 5, entries[2].Line)
 
 	var values struct {
-		Upper   int `config:"Video.Port,required"`
 		Lower   int `config:"Video.port,required"`
 		Section int `config:"video.Port,required"`
+		Upper   int `config:"Video.Port,required"`
 	}
 	assert.NoError(t, cfg.Unmarshal(&values))
 	assert.Equal(t, 1, values.Upper)
@@ -48,7 +48,8 @@ func TestCaseSensitiveNestedAndAutomaticNames(t *testing.T) {
 	var values struct {
 		Root  int
 		Video struct {
-			Port   int `config:"Port,required"`
+			Port int `config:"Port,required"`
+
 			Nested struct{ Value int }
 		}
 	}

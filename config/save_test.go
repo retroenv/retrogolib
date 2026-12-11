@@ -37,6 +37,7 @@ func TestSaveBytes_UnchangedLayout(t *testing.T) {
 }
 
 func TestSaveBytes_NewKeys(t *testing.T) {
+	// Z comes before Y to show that Save sorts new keys by name, not by field order.
 	type values struct {
 		Root  int
 		Z     int `config:"a.z"`
@@ -92,9 +93,12 @@ func TestMarshal_NamedTypes(t *testing.T) {
 
 	c := &Config{}
 	assert.NoError(t, c.Marshal(struct {
-		Mode  mode
 		Level level
-	}{"fast", 2}))
+		Mode  mode
+	}{
+		Level: 2,
+		Mode:  "fast",
+	}))
 	assert.Equal(t, "level = 2\nmode = \"fast\"\n", saveString(t, c))
 }
 
@@ -123,15 +127,18 @@ func TestParse_SeparatorInNames(t *testing.T) {
 func TestMarshal_Float32(t *testing.T) {
 	c := &Config{}
 	assert.NoError(t, c.Marshal(struct {
-		Single float32
 		Double float64
-	}{0.1, 0.1}))
+		Single float32
+	}{
+		Double: 0.1,
+		Single: 0.1,
+	}))
 	got := saveString(t, c)
 	assert.Equal(t, "double = 0.1\nsingle = 0.1\n", got)
 
 	var loaded struct {
-		Single float32
 		Double float64
+		Single float32
 	}
 	assert.NoError(t, parseString(t, got, Options{}).Unmarshal(&loaded))
 	assert.Equal(t, float32(0.1), loaded.Single)
@@ -161,9 +168,13 @@ func TestSaveBytes_NewKeysKeepCRLF(t *testing.T) {
 	c := parseString(t, "[a]\r\nx = 1\r\n", Options{})
 	assert.NoError(t, c.Marshal(struct {
 		Root  int
-		Y     int `config:"a.y"`
 		Value int `config:"b.value"`
-	}{1, 2, 3}))
+		Y     int `config:"a.y"`
+	}{
+		Root:  1,
+		Value: 3,
+		Y:     2,
+	}))
 	assert.Equal(t, "root = 1\r\n[a]\r\nx = 1\r\ny = 2\r\n\r\n[b]\r\nvalue = 3\r\n", saveString(t, c))
 }
 
@@ -292,10 +303,11 @@ func TestSaveBytes_UnchangedValuesKeepBytes(t *testing.T) {
 func TestSaveBytes_MarshalOfSameValuesKeepsBytes(t *testing.T) {
 	const data = "Name=\"a\"\nColor = 0x0a\nRatio = 0.10\nOn=true\n[S]\ncount=+5\n"
 	type values struct {
-		Name  string
 		Color int
-		Ratio float32
+		Name  string
 		On    bool
+		Ratio float32
+
 		Count int `config:"s.count"`
 	}
 
