@@ -123,5 +123,9 @@ const (
 	RightAlt
 	RightSuper
 	Menu
+	// GraveAccent and KPComma come after Menu, thus the values of the
+	// other keys do not change.
+	GraveAccent // ` key
+	KPComma     // keypad comma
 	Last
 )

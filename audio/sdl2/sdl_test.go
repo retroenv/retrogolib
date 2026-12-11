@@ -18,7 +18,9 @@ func TestSetupRejectsInvalidFormats(t *testing.T) {
 		assert.Error(t, err)
 		assert.Nil(t, playback)
 	}
-	assertInvalid(t, nil)
+	playback, err := Setup(nil)
+	assert.ErrorIs(t, err, audio.ErrNilBackend)
+	assert.Nil(t, playback)
 	for _, format := range []audio.Format{
 		{SampleRate: 44100, Channels: 1, Samples: -1, Format: audio.FormatS16},
 		{SampleRate: 44100, Channels: 1, Samples: 0, Format: audio.FormatS16},
@@ -296,10 +298,10 @@ func mockAudio(t *testing.T) *mockSDL {
 
 func mockOpenAudio(t *testing.T, s *mockSDL) {
 	t.Helper()
-	OpenAudioDevice = func(name *byte, capture int, desired, obtained *AudioSpec, changes int) AudioDeviceID {
+	OpenAudioDevice = func(name *byte, capture int32, desired, obtained *AudioSpec, changes int32) AudioDeviceID {
 		assert.Nil(t, name)
-		assert.Equal(t, 0, capture)
-		assert.Equal(t, 0, changes)
+		assert.Equal(t, int32(0), capture)
+		assert.Equal(t, int32(0), changes)
 		s.event("open")
 		if s.failOpen {
 			return 0
@@ -321,7 +323,7 @@ func mockAudioQueue(s *mockSDL) {
 		defer s.mutex.Unlock()
 		s.event("close")
 	}
-	PauseAudioDevice = func(_ AudioDeviceID, pause int) {
+	PauseAudioDevice = func(_ AudioDeviceID, pause int32) {
 		s.mutex.Lock()
 		defer s.mutex.Unlock()
 		if pause == 0 {
@@ -330,7 +332,7 @@ func mockAudioQueue(s *mockSDL) {
 			s.event("pause")
 		}
 	}
-	QueueAudio = func(_ AudioDeviceID, _ []byte, size uint32) int {
+	QueueAudio = func(_ AudioDeviceID, _ []byte, size uint32) int32 {
 		s.mutex.Lock()
 		defer s.mutex.Unlock()
 		if s.failQueue {

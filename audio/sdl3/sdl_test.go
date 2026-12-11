@@ -18,7 +18,9 @@ func TestSetupRejectsInvalidFormats(t *testing.T) {
 		assert.Error(t, err)
 		assert.Nil(t, playback)
 	}
-	assertInvalid(t, nil)
+	playback, err := Setup(nil)
+	assert.ErrorIs(t, err, audio.ErrNilBackend)
+	assert.Nil(t, playback)
 	for _, format := range []audio.Format{
 		{SampleRate: 44100, Channels: 1, Samples: -1, Format: audio.FormatS16},
 		{SampleRate: 44100, Channels: 1, Samples: 0, Format: audio.FormatS16},

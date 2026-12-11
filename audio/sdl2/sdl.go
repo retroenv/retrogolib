@@ -17,7 +17,7 @@ import (
 // Samples must be a power of two between 1 and 32768 sample frames.
 func Setup(backend audio.Backend) (*audio.Playback, error) {
 	if backend == nil {
-		return nil, errors.New("audio backend is nil")
+		return nil, audio.ErrNilBackend
 	}
 	format := backend.AudioFormat()
 	if err := validateFormat(format); err != nil {

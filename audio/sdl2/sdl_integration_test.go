@@ -84,7 +84,7 @@ func TestSDLIntegrationOpenFailureCleanup(t *testing.T) {
 	t.Cleanup(func() {
 		OpenAudioDevice = original
 	})
-	OpenAudioDevice = func(*byte, int, *AudioSpec, *AudioSpec, int) AudioDeviceID {
+	OpenAudioDevice = func(*byte, int32, *AudioSpec, *AudioSpec, int32) AudioDeviceID {
 		return 0
 	}
 	playback, err := Setup(newTestBackend())
@@ -154,7 +154,7 @@ func TestSDLIntegrationGUIFailureKeepsAudio(t *testing.T) {
 	t.Cleanup(func() {
 		guirenderer.CreateRenderer = original
 	})
-	guirenderer.CreateRenderer = func(uintptr, int, uint32) uintptr {
+	guirenderer.CreateRenderer = func(uintptr, int32, uint32) uintptr {
 		return 0
 	}
 	b := newTestBackend()

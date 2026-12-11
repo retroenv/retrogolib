@@ -121,6 +121,9 @@ func (f Format) Validate() error {
 // ErrClosed is returned when starting a playback that has been stopped.
 var ErrClosed = errors.New("audio playback is closed")
 
+// ErrNilBackend is returned by Setup when the backend is nil.
+var ErrNilBackend = errors.New("audio backend is nil")
+
 // ErrNoRenderer is returned by Setup when no audio renderer is registered.
 var ErrNoRenderer = errors.New("no audio renderer registered")
 

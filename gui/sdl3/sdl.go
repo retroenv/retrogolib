@@ -16,6 +16,9 @@ import (
 // Setup initializes the SDL library and returns a render and cleanup function.
 // Call Setup, render, and cleanup on the same main goroutine. Cleanup is idempotent.
 func Setup(backend gui.Backend) (guiRender func() (bool, error), guiCleanup func(), err error) {
+	if backend == nil {
+		return nil, nil, gui.ErrNilBackend
+	}
 	dimensions := backend.Dimensions()
 	if err := framebuffer.ValidateDimensions(dimensions); err != nil {
 		return nil, nil, fmt.Errorf("validating dimensions: %w", err)

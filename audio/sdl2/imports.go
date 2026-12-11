@@ -8,10 +8,10 @@ import (
 
 var (
 	GetError           func() string
-	OpenAudioDevice    func(device *byte, iscapture int, desired, obtained *AudioSpec, allowedChanges int) AudioDeviceID
+	OpenAudioDevice    func(device *byte, iscapture int32, desired, obtained *AudioSpec, allowedChanges int32) AudioDeviceID
 	CloseAudioDevice   func(dev AudioDeviceID)
-	PauseAudioDevice   func(dev AudioDeviceID, pauseOn int)
-	QueueAudio         func(dev AudioDeviceID, data []byte, length uint32) int
+	PauseAudioDevice   func(dev AudioDeviceID, pauseOn int32)
+	QueueAudio         func(dev AudioDeviceID, data []byte, length uint32) int32
 	GetQueuedAudioSize func(dev AudioDeviceID) uint32
 )
 

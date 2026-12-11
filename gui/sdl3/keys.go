@@ -239,6 +239,8 @@ var keyMapping = map[keycode]input.Key{
 	K_KP_0:         input.KP0,
 	K_KP_PERIOD:    input.KPDecimal,
 	K_KP_EQUALS:    input.KPEqual,
+	K_KP_COMMA:     input.KPComma,
+	K_BACKQUOTE:    input.GraveAccent,
 	K_APPLICATION:  input.Menu,
 	K_F13:          input.F13,
 	K_F14:          input.F14,

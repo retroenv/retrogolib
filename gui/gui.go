@@ -31,6 +31,9 @@ type Backend interface {
 // Initializer defines a setup function for the selected GUI renderer.
 type Initializer func(backend Backend) (guiRender func() (bool, error), guiCleanup func(), err error)
 
+// ErrNilBackend is returned by Setup when the backend is nil.
+var ErrNilBackend = errors.New("GUI backend is nil")
+
 // ErrNoRenderer is returned by Setup when no GUI renderer is registered.
 var ErrNoRenderer = errors.New("no GUI renderer registered")
 

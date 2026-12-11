@@ -15,6 +15,8 @@ func TestKeyMapping(t *testing.T) {
 	assert.Equal(t, input.NumLock, keyMapping[K_NUMLOCKCLEAR])
 	assert.Equal(t, input.KPEqual, keyMapping[K_KP_EQUALS])
 	assert.Equal(t, input.Menu, keyMapping[K_APPLICATION])
+	assert.Equal(t, input.GraveAccent, keyMapping[K_BACKQUOTE])
+	assert.Equal(t, input.KPComma, keyMapping[K_KP_COMMA])
 }
 
 func TestCleanupSDL(t *testing.T) {
@@ -125,3 +127,10 @@ func preserveSDL(t *testing.T) {
 type setupBackend struct{ gui.Backend }
 
 func (setupBackend) WindowTitle() string { return "setup test" }
+
+func TestSetupNilBackend(t *testing.T) {
+	render, cleanup, err := Setup(nil)
+	assert.ErrorIs(t, err, gui.ErrNilBackend)
+	assert.True(t, render == nil)
+	assert.True(t, cleanup == nil)
+}

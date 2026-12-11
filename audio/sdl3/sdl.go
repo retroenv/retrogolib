@@ -18,7 +18,7 @@ import (
 // Samples sets the callback block size. SDL selects the device buffer size.
 func Setup(backend audio.Backend) (*audio.Playback, error) {
 	if backend == nil {
-		return nil, errors.New("audio backend is nil")
+		return nil, audio.ErrNilBackend
 	}
 	format := backend.AudioFormat()
 	if err := validateFormat(format); err != nil {

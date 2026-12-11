@@ -50,7 +50,7 @@ const (
 	SDL_MOUSEBUTTONDOWN = 0x401
 	SDL_MOUSEBUTTONUP   = 0x402
 	SDL_MOUSEWHEEL      = 0x403
-	SDL_LASTEVENT       = 0x1FFF
+	SDL_LASTEVENT       = 0xFFFF
 )
 
 type event struct {

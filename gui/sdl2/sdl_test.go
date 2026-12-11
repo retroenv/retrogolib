@@ -15,6 +15,8 @@ func TestKeyMapping(t *testing.T) {
 	assert.Equal(t, input.NumLock, keyMapping[K_NUMLOCKCLEAR])
 	assert.Equal(t, input.KPEqual, keyMapping[K_KP_EQUALS])
 	assert.Equal(t, input.Menu, keyMapping[K_APPLICATION])
+	assert.Equal(t, input.GraveAccent, keyMapping[K_BACKQUOTE])
+	assert.Equal(t, input.KPComma, keyMapping[K_KP_COMMA])
 }
 
 func TestCleanupSDL(t *testing.T) {
@@ -23,12 +25,10 @@ func TestCleanupSDL(t *testing.T) {
 	originalDestroyTexture := DestroyTexture
 	originalDestroyRenderer := DestroyRenderer
 	originalDestroyWindow := DestroyWindow
-	originalQuit := Quit
 	defer func() {
 		DestroyTexture = originalDestroyTexture
 		DestroyRenderer = originalDestroyRenderer
 		DestroyWindow = originalDestroyWindow
-		Quit = originalQuit
 	}()
 
 	DestroyTexture = func(uintptr) {
@@ -39,9 +39,6 @@ func TestCleanupSDL(t *testing.T) {
 	}
 	DestroyWindow = func(uintptr) {
 		calls = append(calls, "window")
-	}
-	Quit = func() {
-		calls = append(calls, "quit")
 	}
 
 	cleanupSDL(1, 2, 3)
@@ -72,13 +69,13 @@ func TestSetupFailureCleanup(t *testing.T) {
 				}
 				return 1
 			}
-			CreateRenderer = func(uintptr, int, uint32) uintptr {
+			CreateRenderer = func(uintptr, int32, uint32) uintptr {
 				if stage == "renderer" {
 					return 0
 				}
 				return 2
 			}
-			CreateTexture = func(uintptr, uint32, int, int32, int32) uintptr {
+			CreateTexture = func(uintptr, uint32, int32, int32, int32) uintptr {
 				return 0
 			}
 			_, _, _, err := setupSDL(gui.Dimensions{
@@ -123,3 +120,15 @@ func preserveSDL(t *testing.T) {
 type setupBackend struct{ gui.Backend }
 
 func (setupBackend) WindowTitle() string { return "setup test" }
+
+// SDL_events.h of SDL2 defines SDL_LASTEVENT as 0xFFFF.
+func TestLastEventValue(t *testing.T) {
+	assert.Equal(t, 0xFFFF, SDL_LASTEVENT)
+}
+
+func TestSetupNilBackend(t *testing.T) {
+	render, cleanup, err := Setup(nil)
+	assert.ErrorIs(t, err, gui.ErrNilBackend)
+	assert.True(t, render == nil)
+	assert.True(t, cleanup == nil)
+}
