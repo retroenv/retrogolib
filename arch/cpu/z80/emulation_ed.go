@@ -413,7 +413,7 @@ func parityByte(v uint8) uint8 {
 func edIni(c *CPU) error {
 	c.MEMPTR = c.bc() + 1
 	hl := c.hl()
-	value := c.readPort(c.bc())
+	value := c.bus.ReadPort(c.bc())
 
 	c.bus.Write(hl, value)
 	c.setHL(hl + 1)
@@ -429,7 +429,7 @@ func edIni(c *CPU) error {
 func edInd(c *CPU) error {
 	c.MEMPTR = c.bc() - 1
 	hl := c.hl()
-	value := c.readPort(c.bc())
+	value := c.bus.ReadPort(c.bc())
 
 	c.bus.Write(hl, value)
 	c.setHL(hl - 1)
@@ -488,7 +488,7 @@ func edOuti(c *CPU) error {
 	hl := c.hl()
 	value := c.bus.Read(hl)
 
-	c.writePort(c.bc(), value)
+	c.bus.WritePort(c.bc(), value)
 	c.setHL(hl + 1)
 	c.B--
 
@@ -505,7 +505,7 @@ func edOutd(c *CPU) error {
 	hl := c.hl()
 	value := c.bus.Read(hl)
 
-	c.writePort(c.bc(), value)
+	c.bus.WritePort(c.bc(), value)
 	c.setHL(hl - 1)
 	c.B--
 
@@ -567,7 +567,7 @@ func edOtdr(c *CPU) error {
 // Reads port C, sets flags from result, discards the value.
 func edInFC(c *CPU, _ ...any) error {
 	c.MEMPTR = c.bc() + 1
-	value := c.readPort(c.bc())
+	value := c.bus.ReadPort(c.bc())
 	c.setSZP(value)
 	c.setH(false)
 	c.setN(false)
@@ -579,7 +579,7 @@ func edInFC(c *CPU, _ ...any) error {
 // Outputs 0 to port C.
 func edOut0C(c *CPU, _ ...any) error {
 	c.MEMPTR = c.bc() + 1
-	c.writePort(c.bc(), 0)
+	c.bus.WritePort(c.bc(), 0)
 	return nil
 }
 
@@ -633,49 +633,49 @@ func edInAC(c *CPU, _ ...any) error {
 // edOutCB implements ED 41: OUT (C),B.
 func edOutCB(c *CPU, _ ...any) error {
 	c.MEMPTR = c.bc() + 1
-	c.writePort(c.bc(), c.B)
+	c.bus.WritePort(c.bc(), c.B)
 	return nil
 }
 
 // edOutCC implements ED 49: OUT (C),C.
 func edOutCC(c *CPU, _ ...any) error {
 	c.MEMPTR = c.bc() + 1
-	c.writePort(c.bc(), c.C)
+	c.bus.WritePort(c.bc(), c.C)
 	return nil
 }
 
 // edOutCD implements ED 51: OUT (C),D.
 func edOutCD(c *CPU, _ ...any) error {
 	c.MEMPTR = c.bc() + 1
-	c.writePort(c.bc(), c.D)
+	c.bus.WritePort(c.bc(), c.D)
 	return nil
 }
 
 // edOutCE implements ED 59: OUT (C),E.
 func edOutCE(c *CPU, _ ...any) error {
 	c.MEMPTR = c.bc() + 1
-	c.writePort(c.bc(), c.E)
+	c.bus.WritePort(c.bc(), c.E)
 	return nil
 }
 
 // edOutCH implements ED 61: OUT (C),H.
 func edOutCH(c *CPU, _ ...any) error {
 	c.MEMPTR = c.bc() + 1
-	c.writePort(c.bc(), c.H)
+	c.bus.WritePort(c.bc(), c.H)
 	return nil
 }
 
 // edOutCL implements ED 69: OUT (C),L.
 func edOutCL(c *CPU, _ ...any) error {
 	c.MEMPTR = c.bc() + 1
-	c.writePort(c.bc(), c.L)
+	c.bus.WritePort(c.bc(), c.L)
 	return nil
 }
 
 // edOutCA implements ED 79: OUT (C),A.
 func edOutCA(c *CPU, _ ...any) error {
 	c.MEMPTR = c.bc() + 1
-	c.writePort(c.bc(), c.A)
+	c.bus.WritePort(c.bc(), c.A)
 	return nil
 }
 

@@ -336,7 +336,7 @@ func NotEmpty(t Testing, object any, msgAndArgs ...any) {
 
 // Greater asserts that the first value is greater than the second.
 func Greater(t Testing, first, second any, msgAndArgs ...any) {
-	if isGreater(first, second) {
+	if isLess(second, first) {
 		return
 	}
 	t.Helper()
@@ -347,7 +347,7 @@ func Greater(t Testing, first, second any, msgAndArgs ...any) {
 
 // GreaterOrEqual asserts that the first value is greater than or equal to the second.
 func GreaterOrEqual(t Testing, first, second any, msgAndArgs ...any) {
-	if isGreater(first, second) || equal(first, second) {
+	if isLess(second, first) || equal(first, second) {
 		return
 	}
 	t.Helper()
@@ -532,11 +532,6 @@ func isEmpty(value any) bool {
 	default:
 		return false
 	}
-}
-
-// isGreater checks if first value is greater than second.
-func isGreater(first, second any) bool {
-	return isLess(second, first)
 }
 
 // tryFastPathLess attempts a fast-path comparison for common types.

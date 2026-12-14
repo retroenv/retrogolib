@@ -354,7 +354,7 @@ func (c *CPU) push16(value uint16) {
 // inPortToRegister reads from port C to a register and sets flags.
 func (c *CPU) inPortToRegister(regPtr *uint8) {
 	c.MEMPTR = c.bc() + 1
-	value := c.readPort(c.bc())
+	value := c.bus.ReadPort(c.bc())
 	*regPtr = value
 	c.setSZP(value)
 	c.setH(false)

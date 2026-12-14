@@ -715,7 +715,7 @@ func outPort(c *CPU, params ...any) error {
 
 	// OUT (n),A - Output accumulator to port, address = A<<8 | n
 	address := uint16(c.A)<<8 | uint16(portAddr)
-	c.writePort(address, c.A)
+	c.bus.WritePort(address, c.A)
 	c.MEMPTR = uint16(portAddr+1) | uint16(c.A)<<8
 
 	return nil
@@ -738,7 +738,7 @@ func inPort(c *CPU, params ...any) error {
 	// IN A,(n) - Input from port to accumulator, address = A<<8 | n
 	address := uint16(c.A)<<8 | uint16(portAddr)
 	c.MEMPTR = address + 1
-	c.A = c.readPort(address)
+	c.A = c.bus.ReadPort(address)
 
 	return nil
 }

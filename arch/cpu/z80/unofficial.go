@@ -3,16 +3,6 @@
 
 package z80
 
-// readPort reads from an I/O port using the full 16-bit bus address.
-func (c *CPU) readPort(address uint16) uint8 {
-	return c.bus.ReadPort(address)
-}
-
-// writePort writes to an I/O port using the full 16-bit bus address.
-func (c *CPU) writePort(address uint16, value uint8) {
-	c.bus.WritePort(address, value)
-}
-
 // SLL - Shift Left Logical (undocumented)
 // Shifts left and sets bit 0 to 1 (unlike SLA which sets bit 0 to 0)
 var SLL = &Instruction{
@@ -141,7 +131,7 @@ func sll(c *CPU, params ...any) error {
 // inf performs input and decrement (undocumented port instruction)
 func inf(c *CPU) error {
 	// Read from port C into memory location (HL)
-	value := c.readPort(c.bc())
+	value := c.bus.ReadPort(c.bc())
 	address := uint16(c.H)<<8 | uint16(c.L)
 	c.bus.Write(address, value)
 
@@ -167,7 +157,7 @@ func outf(c *CPU) error {
 	value := c.bus.Read(address)
 
 	// Output to port C
-	c.writePort(c.bc(), value)
+	c.bus.WritePort(c.bc(), value)
 
 	// Decrement HL
 	hl := address - 1

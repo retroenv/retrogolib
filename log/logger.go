@@ -188,7 +188,7 @@ func (l *Logger) FatalContext(ctx context.Context, msg string, args ...Field) {
 //
 //nolint:contextcheck // A nil context is intentionally normalized for convenience.
 func (l *Logger) Log(ctx context.Context, level Level, msg string, args ...Field) {
-	l.log(ctx, level, msg, args...)
+	l.logDepth(ctx, 1, level, msg, args...)
 }
 
 //nolint:contextcheck // A nil context is intentionally normalized for convenience.

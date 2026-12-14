@@ -85,7 +85,7 @@ func NewFlagSet(name string) *FlagSet {
 
 		name: name,
 	}
-	flagSet.flags.Usage = flagSet.showUsage
+	flagSet.flags.Usage = flagSet.ShowUsage
 	return flagSet
 }
 
@@ -217,7 +217,26 @@ func (fs *FlagSet) Parse(args []string) ([]string, error) {
 
 // ShowUsage prints the usage message with sections.
 func (fs *FlagSet) ShowUsage() {
-	fs.showUsage()
+	fmt.Println(fs.buildUsageLine())
+	fmt.Println()
+
+	for _, section := range fs.sections {
+		fmt.Printf("%s:\n", section.Name)
+		for _, fl := range section.Flags {
+			fs.printFlag(fl)
+		}
+
+		fmt.Println()
+	}
+
+	if len(fs.positional) > 0 {
+		fmt.Println("Positional arguments:")
+		for _, pos := range fs.positional {
+			fs.printPositional(pos.info)
+		}
+
+		fmt.Println()
+	}
 }
 
 func (fs *FlagSet) parseFlagField(field reflect.StructField, fieldVal reflect.Value) *FlagInfo {
@@ -389,29 +408,6 @@ func (fs *FlagSet) assignPositional(args []string) ([]string, error) {
 		return nil, &MissingArgsError{Args: missing}
 	}
 	return args, nil
-}
-
-func (fs *FlagSet) showUsage() {
-	fmt.Println(fs.buildUsageLine())
-	fmt.Println()
-
-	for _, section := range fs.sections {
-		fmt.Printf("%s:\n", section.Name)
-		for _, fl := range section.Flags {
-			fs.printFlag(fl)
-		}
-
-		fmt.Println()
-	}
-
-	if len(fs.positional) > 0 {
-		fmt.Println("Positional arguments:")
-		for _, pos := range fs.positional {
-			fs.printPositional(pos.info)
-		}
-
-		fmt.Println()
-	}
 }
 
 func (fs *FlagSet) buildUsageLine() string {

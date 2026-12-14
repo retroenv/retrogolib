@@ -31,65 +31,65 @@ func Strings(key string, val []string) Field {
 
 // Stringer constructs a lazily resolved fmt.Stringer Field.
 func Stringer(key string, val fmt.Stringer) Field {
-	return lazyField(key, func() slog.Value {
+	return slog.Any(key, lazyValue(func() slog.Value {
 		return stringerValue(val)
-	})
+	}))
 }
 
 // StringFunc constructs a lazily evaluated string Field.
 // The function runs only when a handler processes an enabled record.
 func StringFunc(key string, f func() string) Field {
-	return lazyField(key, func() slog.Value {
+	return slog.Any(key, lazyValue(func() slog.Value {
 		return slog.StringValue(f())
-	})
+	}))
 }
 
 // IntFunc constructs a lazily evaluated int Field.
 // The function runs only when a handler processes an enabled record.
 func IntFunc(key string, f func() int) Field {
-	return lazyField(key, func() slog.Value {
+	return slog.Any(key, lazyValue(func() slog.Value {
 		return slog.IntValue(f())
-	})
+	}))
 }
 
 // Int64Func constructs a lazily evaluated int64 Field.
 // The function runs only when a handler processes an enabled record.
 func Int64Func(key string, f func() int64) Field {
-	return lazyField(key, func() slog.Value {
+	return slog.Any(key, lazyValue(func() slog.Value {
 		return slog.Int64Value(f())
-	})
+	}))
 }
 
 // Float64Func constructs a lazily evaluated float64 Field.
 // The function runs only when a handler processes an enabled record.
 func Float64Func(key string, f func() float64) Field {
-	return lazyField(key, func() slog.Value {
+	return slog.Any(key, lazyValue(func() slog.Value {
 		return slog.Float64Value(f())
-	})
+	}))
 }
 
 // BoolFunc constructs a lazily evaluated bool Field.
 // The function runs only when a handler processes an enabled record.
 func BoolFunc(key string, f func() bool) Field {
-	return lazyField(key, func() slog.Value {
+	return slog.Any(key, lazyValue(func() slog.Value {
 		return slog.BoolValue(f())
-	})
+	}))
 }
 
 // DurationFunc constructs a lazily evaluated duration Field.
 // The function runs only when a handler processes an enabled record.
 func DurationFunc(key string, f func() time.Duration) Field {
-	return lazyField(key, func() slog.Value {
+	return slog.Any(key, lazyValue(func() slog.Value {
 		return slog.DurationValue(f())
-	})
+	}))
 }
 
 // StringerFunc constructs a lazily evaluated fmt.Stringer Field.
 // The function runs only when a handler processes an enabled record.
 func StringerFunc(key string, f func() fmt.Stringer) Field {
-	return lazyField(key, func() slog.Value {
+	return slog.Any(key, lazyValue(func() slog.Value {
 		return stringerValue(f())
-	})
+	}))
 }
 
 // Err constructs an error Field with key "error".
@@ -179,9 +179,9 @@ func Float64(key string, val float64) Field {
 //	log.Hex("byte", uint8(0xFF))    // "0xFF"
 //	log.Hex("opcode", 0x4C)         // "0x4C"
 func Hex(key string, val any) Field {
-	return lazyField(key, func() slog.Value {
+	return slog.Any(key, lazyValue(func() slog.Value {
 		return slog.StringValue(formatHex(val))
-	})
+	}))
 }
 
 // Type constructs a lazily resolved type-name Field.
@@ -190,24 +190,20 @@ func Hex(key string, val any) Field {
 //	log.Type("value_type", value)          // "int"
 //	log.Type("handler_type", handler)      // "*http.Handler"
 func Type(key string, val any) Field {
-	return lazyField(key, func() slog.Value {
+	return slog.Any(key, lazyValue(func() slog.Value {
 		typ := reflect.TypeOf(val)
 		if typ == nil {
 			return slog.StringValue("<nil>")
 		}
 
 		return slog.StringValue(typ.String())
-	})
+	}))
 }
 
 type lazyValue func() slog.Value
 
 func (f lazyValue) LogValue() slog.Value {
 	return f()
-}
-
-func lazyField(key string, f lazyValue) Field {
-	return slog.Any(key, f)
 }
 
 func stringerValue(val fmt.Stringer) slog.Value {
