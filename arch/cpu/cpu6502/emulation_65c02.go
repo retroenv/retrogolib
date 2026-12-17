@@ -13,7 +13,10 @@ func bra(c *CPU, params ...any) error {
 // For immediate mode, only Z flag is affected (V and N are not modified).
 // For indexed modes (zp,X and abs,X), the index register is applied.
 func bit65c02(c *CPU, params ...any) error {
-	param := params[0]
+	param, err := operand[any](params, 0)
+	if err != nil {
+		return err
+	}
 	// Check if immediate mode (int type from paramReaderImmediate)
 	if val, ok := param.(int); ok {
 		value := uint8(val)
@@ -53,7 +56,10 @@ func inc65c02(c *CPU, params ...any) error {
 
 // jmp65c02 - Jump (65C02 with absolute indexed indirect).
 func jmp65c02(c *CPU, params ...any) error {
-	param := params[0]
+	param, err := operand[any](params, 0)
+	if err != nil {
+		return err
+	}
 	switch address := param.(type) {
 	case Absolute:
 		c.PC = uint16(address)
@@ -63,9 +69,9 @@ func jmp65c02(c *CPU, params ...any) error {
 
 	case AbsoluteXIndirect:
 		// The resolved address is in the second parameter
-		addr, ok := params[1].(Absolute)
-		if !ok {
-			return fmt.Errorf("%w: jmp (abs,X) resolved type %T", ErrInvalidParameterType, params[1])
+		addr, err := operand[Absolute](params, 1)
+		if err != nil {
+			return fmt.Errorf("jmp (abs,X) resolved address: %w", err)
 		}
 		c.PC = uint16(addr)
 
@@ -139,7 +145,11 @@ func tsb(c *CPU, params ...any) error {
 func rmbFunc(bit uint8) func(c *CPU, params ...any) error {
 	mask := ^(uint8(1) << bit)
 	return func(c *CPU, params ...any) error {
-		addr := uint16(params[0].(Absolute))
+		param, err := operand[Absolute](params, 0)
+		if err != nil {
+			return err
+		}
+		addr := uint16(param)
 		v := c.memory.Read(addr)
 		c.memory.Write(addr, v&mask)
 
@@ -153,7 +163,11 @@ func rmbFunc(bit uint8) func(c *CPU, params ...any) error {
 func smbFunc(bit uint8) func(c *CPU, params ...any) error {
 	mask := uint8(1) << bit
 	return func(c *CPU, params ...any) error {
-		addr := uint16(params[0].(Absolute))
+		param, err := operand[Absolute](params, 0)
+		if err != nil {
+			return err
+		}
+		addr := uint16(param)
 		v := c.memory.Read(addr)
 		c.memory.Write(addr, v|mask)
 
@@ -165,8 +179,12 @@ func smbFunc(bit uint8) func(c *CPU, params ...any) error {
 // Branches to the target address if the specified bit of the zero-page byte is 0.
 func bbrFunc(bit uint8) func(c *CPU, params ...any) error {
 	return func(c *CPU, params ...any) error {
-		zpAddr := uint16(params[0].(ZeroPage))
-		v := c.memory.Read(zpAddr)
+		zpAddr, err := operand[ZeroPage](params, 0)
+		if err != nil {
+			return err
+		}
+		v := c.memory.Read(uint16(zpAddr))
+
 		return c.branch(v&(1<<bit) == 0, params[1:]...)
 	}
 }
@@ -175,8 +193,12 @@ func bbrFunc(bit uint8) func(c *CPU, params ...any) error {
 // Branches to the target address if the specified bit of the zero-page byte is 1.
 func bbsFunc(bit uint8) func(c *CPU, params ...any) error {
 	return func(c *CPU, params ...any) error {
-		zpAddr := uint16(params[0].(ZeroPage))
-		v := c.memory.Read(zpAddr)
+		zpAddr, err := operand[ZeroPage](params, 0)
+		if err != nil {
+			return err
+		}
+		v := c.memory.Read(uint16(zpAddr))
+
 		return c.branch(v&(1<<bit) != 0, params[1:]...)
 	}
 }

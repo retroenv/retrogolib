@@ -227,11 +227,29 @@ func offsetAddress(address uint16, offset byte) (uint16, bool) {
 // hasAccumulatorParam returns whether the passed or missing parameter
 // indicates usage of the accumulator register.
 func hasAccumulatorParam(params ...any) bool {
-	if params == nil {
+	if len(params) == 0 {
 		return true
 	}
-	param := params[0]
-	_, ok := param.(Accumulator)
+	_, ok := params[0].(Accumulator)
 
 	return ok
+}
+
+// operand returns the parameter at index as type T. It returns
+// ErrMissingParameter if params has no parameter at index, and
+// ErrInvalidParameterType if the parameter has a different type. All
+// instruction handlers read their parameters with it, because ParamFunc is an
+// exported field that a caller can call with any parameters.
+func operand[T any](params []any, index int) (T, error) {
+	var zero T
+	if index >= len(params) {
+		return zero, fmt.Errorf("%w: parameter %d", ErrMissingParameter, index)
+	}
+
+	value, ok := params[index].(T)
+	if !ok {
+		return zero, fmt.Errorf("%w: parameter %d has type %T", ErrInvalidParameterType, index, params[index])
+	}
+
+	return value, nil
 }

@@ -230,13 +230,9 @@ func (c *CPU) stateLocked() State {
 
 // execute branch jump if the branching op result is true.
 func (c *CPU) branch(branchTo bool, params ...any) error {
-	if len(params) == 0 {
-		return ErrMissingParameter
-	}
-
-	addr, ok := params[0].(Absolute)
-	if !ok {
-		return fmt.Errorf("%w: branch target type %T", ErrInvalidParameterType, params[0])
+	addr, err := operand[Absolute](params, 0)
+	if err != nil {
+		return fmt.Errorf("branch target: %w", err)
 	}
 	if !branchTo {
 		return nil
