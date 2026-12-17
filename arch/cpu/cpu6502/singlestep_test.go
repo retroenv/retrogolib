@@ -216,10 +216,27 @@ func runSingleStepCase(t *testing.T, tc ss6502TestCase, variant CPUVariant) bool
 	}
 	if variant < Variant65C02 {
 		assert.Equal(t, tc.Cycles, cycles.accesses, tc.Name)
+	}
+	if ssCyclesComparable(mem.data[tc.Initial.PC], variant) {
 		assert.Equal(t, uint64(initialCycles+len(tc.Cycles)), cpu.Cycles(), tc.Name)
 	}
 
 	return verifySingleStepCase(t, tc, cpu, mem)
+}
+
+// ssCyclesComparable reports if the corpus cycle count applies to the opcode.
+// For 65C02 opcode 0x5c the table uses the 8 cycles of the W65C02S datasheet.
+// Variant65C02 shares one table for WDC and Rockwell, so the 2 cycles that the
+// Rockwell corpus records for opcode 0xcb do not apply to it.
+func ssCyclesComparable(opcode uint8, variant CPUVariant) bool {
+	switch {
+	case variant < Variant65C02:
+		return true
+	case opcode == 0x5c:
+		return false
+	default:
+		return variant != Variant65C02 || opcode != 0xcb
+	}
 }
 
 // ssCycleRecorder records the address, data, and direction of each bus cycle.

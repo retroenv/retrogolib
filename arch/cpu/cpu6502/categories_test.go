@@ -70,3 +70,7 @@ func TestMemoryInstructionCategoriesDoNotOverlap(t *testing.T) {
 		assert.False(t, MemoryWriteInstructions.Contains(name), name)
 	}
 }
+
+func TestUnconditionalBranchDoesNotFallThrough(t *testing.T) {
+	assert.True(t, NotExecutingFollowingOpcodeInstructions.Contains(BraName))
+}

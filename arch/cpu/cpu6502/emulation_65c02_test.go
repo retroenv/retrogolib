@@ -643,3 +643,62 @@ func cpuTestSetup65C02(t *testing.T) *CPU {
 	cpu := newTestCPU(t, memory, WithVariant(Variant65C02))
 	return cpu
 }
+
+// TestSynertekNOPCycles verifies the cycle counts of the opcodes that are NOPs
+// on the Synertek 65C02. The values come from the SingleStepTests 65x02 corpus.
+func TestSynertekNOPCycles(t *testing.T) {
+	want := map[byte]uint64{0xcb: 2}
+	for high := range 16 {
+		cycles := uint64(3)
+		if high%2 != 0 {
+			cycles = 4
+		}
+		want[byte(high<<4|0x07)] = cycles
+		want[byte(high<<4|0x0f)] = cycles
+	}
+
+	for opcode, cycles := range want {
+		mem := &ssSparseMemory{data: map[uint16]uint8{0x0000: opcode}}
+		memory, err := NewMemory(mem)
+		assert.NoError(t, err)
+		cpu := newTestCPU(t, memory, WithVariant(VariantSynertek65C02))
+
+		assert.NoError(t, cpu.Step())
+		assert.Equal(t, initialCycles+cycles, cpu.Cycles(), "opcode 0x%02x", opcode)
+	}
+}
+
+// TestTraceIncludesNOPOperands65C02 verifies the trace bytes of the 65C02 NOPs
+// that have operand bytes. The byte counts come from the W65C02S datasheet and
+// from the SingleStepTests 65x02 corpus.
+func TestTraceIncludesNOPOperands65C02(t *testing.T) {
+	tests := []struct {
+		name    string
+		variant CPUVariant
+		program []byte
+	}{
+		{name: "immediate", variant: Variant65C02, program: []byte{0x02, 0x12}},
+		{name: "zero page", variant: Variant65C02, program: []byte{0x44, 0x12}},
+		{name: "zero page,X", variant: Variant65C02, program: []byte{0x54, 0x12}},
+		{name: "absolute", variant: Variant65C02, program: []byte{0x5c, 0x34, 0x12}},
+		{name: "Synertek zero page", variant: VariantSynertek65C02, program: []byte{0x07, 0x12}},
+		{name: "Synertek zero page relative", variant: VariantSynertek65C02, program: []byte{0x0f, 0x12, 0x34}},
+		{name: "implied", variant: Variant65C02, program: []byte{0xea}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mem := &ssSparseMemory{data: map[uint16]uint8{}}
+			for offset, value := range tt.program {
+				mem.data[uint16(offset)] = value
+			}
+			memory, err := NewMemory(mem)
+			assert.NoError(t, err)
+			cpu := newTestCPU(t, memory, WithVariant(tt.variant), WithTracing())
+
+			assert.NoError(t, cpu.Step())
+			assert.Equal(t, tt.program, cpu.TraceStep.OpcodeOperands)
+			assert.Equal(t, uint16(len(tt.program)), cpu.PC)
+		})
+	}
+}

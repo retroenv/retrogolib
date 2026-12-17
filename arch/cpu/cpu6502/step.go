@@ -87,6 +87,12 @@ func (c *CPU) stepNoParamInstruction(opcode Opcode, oldPC uint16) error {
 	ins := opcode.Instruction
 	if c.opts.tracing {
 		c.TraceStep.PageCrossed = false
+		if ins == Nop65C02Inst {
+			// The handler of a multi-byte 65C02 NOP does not read the operand bytes.
+			for offset := 1; offset < addressingModeSize(opcode.Addressing); offset++ {
+				c.TraceStep.OpcodeOperands = append(c.TraceStep.OpcodeOperands, c.memory.Read(oldPC+uint16(offset)))
+			}
+		}
 	}
 
 	if hook := c.PreExecutionHook(); hook != nil {

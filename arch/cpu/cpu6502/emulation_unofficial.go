@@ -67,7 +67,8 @@ func lxa(c *CPU, params ...any) error {
 
 func nopUnofficial(c *CPU, params ...any) error {
 	if len(params) > 0 {
-		_, err := c.memory.ReadAddressModes(false, params...)
+		// An immediate operand is the value itself, not an address to read.
+		_, err := c.memory.ReadAddressModes(true, params...)
 		return err
 	}
 	return nil

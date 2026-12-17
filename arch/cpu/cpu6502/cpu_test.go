@@ -118,3 +118,42 @@ func newTestCPU(t *testing.T, memory *Memory, options ...Option) *CPU {
 	assert.NoError(t, err)
 	return cpu
 }
+
+func TestNewRejectsEmptyMemory(t *testing.T) {
+	_, err := New(&Memory{})
+	assert.ErrorIs(t, err, ErrNilMemory)
+}
+
+// TestImmediateNOPDoesNotReadOperandAddress verifies that an immediate NOP does
+// not use its operand as a memory address.
+func TestImmediateNOPDoesNotReadOperandAddress(t *testing.T) {
+	for _, opcode := range []byte{0x80, 0x82, 0x89, 0xc2, 0xe2} {
+		mem := &readRecorder{
+			data: map[uint16]uint8{
+				0x0000: opcode,
+				0x0001: 0x42,
+			},
+		}
+		memory, err := NewMemory(mem)
+		assert.NoError(t, err)
+		cpu := newTestCPU(t, memory)
+		mem.reads = nil
+
+		assert.NoError(t, cpu.Step())
+		assert.Equal(t, []uint16{0x0000, 0x0001}, mem.reads, "opcode 0x%02x", opcode)
+	}
+}
+
+type readRecorder struct {
+	data  map[uint16]uint8
+	reads []uint16
+}
+
+func (m *readRecorder) Read(address uint16) uint8 {
+	m.reads = append(m.reads, address)
+	return m.data[address]
+}
+
+func (m *readRecorder) Write(address uint16, value uint8) {
+	m.data[address] = value
+}

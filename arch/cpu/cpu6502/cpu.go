@@ -90,7 +90,7 @@ type CPU struct {
 
 // New creates a new CPU. It returns ErrNilMemory when memory is nil.
 func New(memory *Memory, options ...Option) (*CPU, error) {
-	if memory == nil {
+	if memory == nil || memory.BasicMemory == nil {
 		return nil, ErrNilMemory
 	}
 
@@ -163,6 +163,9 @@ func (c *CPU) ValidateState() error {
 }
 
 // Reset resets the CPU to its initial state while preserving memory.
+// With a cycle hook on an NMOS variant, Reset runs the hardware reset bus
+// sequence instead. That sequence keeps A, X, Y, and all flags except I. It
+// decrements SP three times and adds 7 cycles to the cycle count.
 func (c *CPU) Reset() {
 	if c.opts.cycleHook != nil && c.opts.variant < Variant65C02 {
 		c.resetCycles()

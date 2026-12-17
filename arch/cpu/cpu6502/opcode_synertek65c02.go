@@ -3,6 +3,9 @@
 // The Synertek 65C02 implements the core 65C02 instruction set but does NOT
 // include the Rockwell extensions (RMB/SMB/BBR/BBS). Those opcodes are treated
 // as NOPs of the same byte length: 2-byte for RMBx/SMBx, 3-byte for BBRx/BBSx.
+// These NOPs take 3 cycles when the high nibble of the opcode is even and
+// 4 cycles when it is odd. The NOP at 0xcb takes 2 cycles. The cycle counts
+// come from the SingleStepTests 65x02 corpus.
 
 package cpu6502
 
@@ -33,6 +36,13 @@ var OpcodesSynertek65C02 = func() [256]Opcode {
 			Timing:      3,
 		}
 	}
+
+	for opcode := 0x17; opcode <= 0xf7; opcode += 0x20 {
+		table[opcode].Timing = 4
+		table[opcode+0x08].Timing = 4
+	}
+
+	table[0xcb].Timing = 2
 
 	return table
 }()
