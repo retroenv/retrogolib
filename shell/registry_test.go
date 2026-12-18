@@ -1,0 +1,123 @@
+package shell_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/retroenv/retrogolib/assert"
+	"github.com/retroenv/retrogolib/cli"
+	"github.com/retroenv/retrogolib/shell"
+)
+
+func ExampleRegistry_Register() {
+	sh := shell.New(shell.Config{})
+	err := sh.Register(shell.Command{
+		Name:        "say hello",
+		Aliases:     []string{"hello"},
+		Description: "Print a greeting.",
+		Run: func(_ context.Context, args []string, _ func() (string, error)) (bool, error) {
+			fmt.Println("Hello,", strings.Join(args, " "))
+			return false, nil
+		},
+	})
+	if err != nil {
+		panic(err)
+	}
+	input := strings.NewReader("hello Ada\nexit\n")
+	if err := sh.Run(context.Background(), input, os.Stdout, io.Discard); err != nil {
+		panic(err)
+	}
+	// Output: Hello, Ada
+}
+
+func TestRegistry(t *testing.T) {
+	sh := shell.New(shell.Config{})
+	flags := flag.NewFlagSet("set", flag.ContinueOnError)
+	flags.Bool("force", false, "Replace the value.")
+	var called []string
+	cmd := shell.Command{
+		Name:        "color set",
+		Aliases:     []string{"paint"},
+		Description: "Choose a color.",
+		Arguments: shell.Arguments{
+			Flags:      flags,
+			Positional: []string{"color"},
+			Values:     map[string]shell.ValueFunc{"color": shell.Choices("blue", "green")},
+		},
+		Run: func(_ context.Context, args []string, _ func() (string, error)) (bool, error) {
+			called = append(called, args...)
+			return false, nil
+		},
+	}
+	assert.NoError(t, sh.Register(cmd))
+	cmd.Name = "other"
+	assert.Error(t, sh.Register(cmd))
+	tests := map[string]string{
+		"color s":          "et ",
+		"help color s":     "et ",
+		"paint --fo":       "rce ",
+		"paint --force=fa": "lse ",
+		"paint --force bl": "ue ",
+		"oth":              "",
+	}
+	for line, want := range tests {
+		insert, _ := sh.Complete(line)
+		assert.Equal(t, want, insert)
+	}
+
+	var out bytes.Buffer
+	input := strings.NewReader("help paint\ncolor set blue\npaint green\nclear\nhistory\nexit\npaint red\n")
+	assert.NoError(t, sh.Run(t.Context(), input, &out, io.Discard))
+	assert.Equal(t, []string{"blue", "green"}, called)
+	assert.Contains(t, out.String(), "Choose a color.")
+	assert.Contains(t, out.String(), "-force")
+	assert.NotContains(t, out.String(), "\x1b")
+}
+
+func TestRegisterCLI(t *testing.T) {
+	root := cli.NewCommand("demo", "Demo")
+	var called []string
+	root.AddSubcommandWithFlags("read", "Read input.", func(args []string) int {
+		called = args
+		return 2
+	}, func() (*flag.FlagSet, error) {
+		flags := flag.NewFlagSet("read", flag.ContinueOnError)
+		flags.String("file", "", "Input file.")
+		return flags, nil
+	})
+	root.AddAlias("r", "read")
+	sh := shell.New(shell.Config{})
+	assert.NoError(t, sh.RegisterCLI(root))
+	insert, _ := sh.Complete("r --fi")
+	assert.Equal(t, "le ", insert)
+	var diagnostics bytes.Buffer
+	assert.Error(t, sh.Run(t.Context(), strings.NewReader("r --file a\n"), io.Discard, &diagnostics))
+	assert.Equal(t, []string{"--file", "a"}, called)
+	assert.Contains(t, diagnostics.String(), "status 2")
+	bad := cli.NewCommand("bad", "Invalid options.")
+	bad.AddSubcommandWithFlags("broken", "", func([]string) int {
+		return 0
+	}, func() (*flag.FlagSet, error) {
+		return nil, errors.New("bad flags")
+	})
+	assert.Error(t, sh.RegisterCLI(bad))
+	insert, _ = sh.Complete("bro")
+	assert.Empty(t, insert)
+}
+
+func TestDirectories(t *testing.T) {
+	t.Chdir(t.TempDir())
+	assert.NoError(t, os.Mkdir("a folder", 0o700))
+	assert.NoError(t, os.WriteFile("a file", nil, 0o600))
+	insert, _ := shell.Directories("a", 0)
+	assert.Equal(t, "\\ folder/", insert)
+	insert, _ = shell.Files("a", 0)
+	assert.Equal(t, "\\ f", insert)
+}

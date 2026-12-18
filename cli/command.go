@@ -188,6 +188,23 @@ func (cmd *Command) WriteUsage(output io.Writer, globalFlags *flag.FlagSet) erro
 	return nil
 }
 
+// VisitSubcommands visits each primary command and its aliases.
+// The handler and flag factory are the functions that the caller registered.
+func (cmd *Command) VisitSubcommands(visit func(name, description string, aliases []string,
+	handler SubcommandHandler, flags func() (*flag.FlagSet, error))) {
+
+	for name, sub := range cmd.subcommands {
+		var aliases []string
+		for alias, target := range cmd.aliases {
+			if target == name {
+				aliases = append(aliases, alias)
+			}
+		}
+
+		visit(name, sub.description, aliases, sub.handler, sub.localFlags)
+	}
+}
+
 func (subcmd *Subcommand) execute(args []string, opts ExecuteOptions) int {
 	if opts.GlobalFlags == nil || subcmd.localFlags == nil {
 		return subcmd.handler(args)

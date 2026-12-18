@@ -1,0 +1,285 @@
+package shell
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"sync"
+	"unicode/utf8"
+
+	"golang.org/x/term"
+)
+
+// x/term v0.49.0 drops printable keys at maxLineLength in Terminal.handleKey.
+const terminalLineLimit = 4096
+
+var errTerminalOverflow = errors.New("terminal line too long")
+
+// Translate terminal key sequences to keys that x/term accepts.
+var terminalKeys = map[string]string{
+	"\x1b\x7f":  "\x17", // Alt-Backspace sends DEL or BS.
+	"\x1b\x08":  "\x17",
+	"\x1bb":     "\x1b[1;3D",
+	"\x1bf":     "\x1b[1;3C",
+	"\x1b[1;5D": "\x1b[1;3D",
+	"\x1b[1;5C": "\x1b[1;3C",
+	"\x1bOA":    "\x1b[A",
+	"\x1bOB":    "\x1b[B",
+	"\x1bOC":    "\x1b[C",
+	"\x1bOD":    "\x1b[D",
+	"\x1bOH":    "\x01",
+	"\x1bOF":    "\x05",
+	"\x1b[1~":   "\x01",
+	"\x1b[4~":   "\x05",
+}
+
+type shellTerminal struct {
+	mu       sync.Mutex
+	state    *term.State
+	file     *os.File
+	terminal *term.Terminal
+	history  *shellHistory
+}
+
+type shellTerminalIO struct {
+	io.Reader
+	io.Writer
+	pending []byte
+}
+
+type shellHistory struct {
+	term.History
+	enabled bool
+}
+
+type historySearch struct {
+	draft    string
+	match    string
+	next     int
+	position int
+}
+
+func newShellEditor(input io.Reader, diagnostics io.Writer) *shellTerminal {
+	file, ok := input.(*os.File)
+	if !ok || !term.IsTerminal(int(file.Fd())) {
+		return nil
+	}
+	output, ok := diagnostics.(*os.File)
+	if !ok || !term.IsTerminal(int(output.Fd())) {
+		return nil
+	}
+	editor := term.NewTerminal(&shellTerminalIO{
+		Reader: file,
+		Writer: output,
+	}, "")
+	if width, height, err := term.GetSize(int(output.Fd())); err == nil {
+		_ = editor.SetSize(width, height)
+	}
+
+	history := &shellHistory{History: editor.History}
+	editor.History = history
+
+	return &shellTerminal{
+		file:     file,
+		terminal: editor,
+		history:  history,
+	}
+}
+
+func (stream *shellTerminalIO) Read(data []byte) (int, error) {
+	if len(data) == 0 {
+		return 0, nil
+	}
+	if len(stream.pending) > 0 {
+		data[0] = stream.pending[0]
+		stream.pending = stream.pending[1:]
+		return 1, nil
+	}
+	key, err := stream.readKey()
+	if err != nil {
+		return 0, fmt.Errorf("reading terminal: %w", err)
+	}
+
+	count := copy(data, key)
+	stream.pending = []byte(key[count:])
+
+	return count, nil
+}
+
+// Read only one key. The next line can be a confirmation.
+func (stream *shellTerminalIO) readKey() (string, error) {
+	var buf [6]byte
+	for i := range buf {
+		if _, err := io.ReadFull(stream.Reader, buf[i:i+1]); err != nil {
+			return "", fmt.Errorf("reading key: %w", err)
+		}
+		if buf[i] == 3 {
+			// Ctrl-C moves to the end, clears the line and submits the empty line.
+			return "\x05\x15\r", nil
+		}
+
+		key := string(buf[:i+1])
+		if buf[0] != '\x1b' {
+			return key, nil
+		}
+		if replacement, ok := terminalKeys[key]; ok {
+			return replacement, nil
+		}
+
+		partial := false
+		for sequence := range terminalKeys {
+			if strings.HasPrefix(sequence, key) {
+				partial = true
+				break
+			}
+		}
+
+		if !partial {
+			return key, nil
+		}
+	}
+
+	return string(buf[:]), nil
+}
+
+func (history *shellHistory) Len() int {
+	if !history.enabled {
+		return 0
+	}
+	return history.History.Len()
+}
+
+func (history *shellHistory) Add(line string) {
+	if !history.enabled || strings.TrimSpace(line) == "" {
+		return
+	}
+	if history.Len() == 0 || history.At(0) != line {
+		history.History.Add(line)
+	}
+}
+
+func (editor *shellTerminal) read(request shellReadRequest) (line string, err error) {
+	editor.mu.Lock()
+	state, err := term.MakeRaw(int(editor.file.Fd()))
+	if err != nil {
+		editor.mu.Unlock()
+		return "", fmt.Errorf("setting terminal mode: %w", err)
+	}
+	editor.state = state
+	editor.mu.Unlock()
+	defer func() {
+		if restoreErr := editor.restore(); restoreErr != nil {
+			if errors.Is(err, io.EOF) {
+				err = nil
+			}
+
+			err = errors.Join(err, fmt.Errorf("restoring terminal mode: %w", restoreErr))
+		}
+	}()
+	editor.history.enabled = request.history
+	overflow := false
+	var search historySearch
+	// Check before the editor discards a key. The returned line alone can look complete.
+	editor.terminal.AutoCompleteCallback = func(line string, position int, key rune) (string, int, bool) {
+		if request.history {
+			if result, cursor, ok := search.edit(editor.history, line, position, key); ok {
+				return result, cursor, true
+			}
+		}
+
+		if key == '\t' && request.complete != nil {
+			return editor.complete(line, position, request.complete)
+		}
+		if key >= ' ' && len(line) >= terminalLineLimit && utf8.RuneCountInString(line) == terminalLineLimit {
+			overflow = true
+			editor.history.enabled = false
+		}
+
+		return "", 0, false
+	}
+	editor.terminal.SetPrompt(request.prompt)
+	line, err = editor.terminal.ReadLine()
+	if err != nil {
+		return line, fmt.Errorf("reading terminal line: %w", err)
+	}
+	if overflow {
+		return "", errTerminalOverflow
+	}
+	return line, nil
+}
+
+// complete inserts the text for the word before the cursor, or prints the names that fit.
+func (editor *shellTerminal) complete(line string, position int, find CompleteFunc) (string, int, bool) {
+	insert, names := find(line[:position])
+	if len(names) > 0 {
+		_, _ = io.WriteString(editor.terminal, completionList(names))
+	}
+
+	completed := line[:position] + insert + line[position:]
+	if utf8.RuneCountInString(completed) > terminalLineLimit {
+		return line, position, true
+	}
+	return completed, position + len(insert), true
+}
+
+func (editor *shellTerminal) restore() error {
+	editor.mu.Lock()
+	defer editor.mu.Unlock()
+	return editor.restoreLocked()
+}
+
+func (editor *shellTerminal) restoreLocked() error {
+	if editor.state == nil {
+		return nil
+	}
+	err := term.Restore(int(editor.file.Fd()), editor.state)
+	editor.state = nil
+	if err != nil {
+		return fmt.Errorf("restoring terminal: %w", err)
+	}
+	return nil
+}
+
+func (editor *shellTerminal) cancel(closer io.Closer, restored chan<- struct{}) {
+	editor.mu.Lock()
+	defer editor.mu.Unlock()
+	_ = editor.restoreLocked()
+	close(restored)
+	_ = closer.Close()
+}
+
+func (search *historySearch) edit(history *shellHistory, line string, position int, key rune) (string, int, bool) {
+	if line != search.match || position != len(line) {
+		*search = historySearch{}
+	}
+
+	if key == '\x07' && search.next > 0 {
+		draft := search.draft
+		cursor := search.position
+		*search = historySearch{}
+
+		return draft, cursor, true
+	}
+	if key != '\x12' {
+		*search = historySearch{}
+		return "", 0, false
+	}
+
+	if search.next == 0 {
+		search.draft = line
+		search.position = position
+	}
+
+	for search.next < history.Len() {
+		entry := history.At(search.next)
+		search.next++
+		if strings.Contains(entry, search.draft) {
+			search.match = entry
+			return entry, len(entry), true
+		}
+	}
+
+	return line, position, true
+}
