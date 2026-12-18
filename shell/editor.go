@@ -41,7 +41,12 @@ type shellTerminal struct {
 	file     *os.File
 	terminal *term.Terminal
 	history  *shellHistory
+	cycle    completionCycle
+	stream   *shellTerminalIO
 }
+
+// errInterrupt reports Ctrl-C at the command prompt, which ends the shell like Ctrl-D.
+var errInterrupt = errors.New("interrupted")
 
 type shellTerminalIO struct {
 	io.Reader
@@ -70,10 +75,11 @@ func newShellEditor(input io.Reader, diagnostics io.Writer) *shellTerminal {
 	if !ok || !term.IsTerminal(int(output.Fd())) {
 		return nil
 	}
-	editor := term.NewTerminal(&shellTerminalIO{
+	stream := &shellTerminalIO{
 		Reader: file,
 		Writer: output,
-	}, "")
+	}
+	editor := term.NewTerminal(stream, "")
 	if width, height, err := term.GetSize(int(output.Fd())); err == nil {
 		_ = editor.SetSize(width, height)
 	}
@@ -85,6 +91,7 @@ func newShellEditor(input io.Reader, diagnostics io.Writer) *shellTerminal {
 		file:     file,
 		terminal: editor,
 		history:  history,
+		stream:   stream,
 	}
 }
 
@@ -180,6 +187,7 @@ func (editor *shellTerminal) read(request shellReadRequest) (line string, err er
 	}()
 	editor.history.enabled = request.history
 	overflow := false
+	editor.cycle = completionCycle{}
 	var search historySearch
 	// Check before the editor discards a key. The returned line alone can look complete.
 	editor.terminal.AutoCompleteCallback = func(line string, position int, key rune) (string, int, bool) {
@@ -210,18 +218,19 @@ func (editor *shellTerminal) read(request shellReadRequest) (line string, err er
 	return line, nil
 }
 
-// complete inserts the text for the word before the cursor, or prints the names that fit.
+// complete inserts the text for the word before the cursor, or prints the names that fit. Further
+// Tabs cycle through those names.
 func (editor *shellTerminal) complete(line string, position int, find CompleteFunc) (string, int, bool) {
-	insert, names := find(line[:position])
+	completed, cursor, names := editor.cycle.tab(line, position, find)
 	if len(names) > 0 {
 		_, _ = io.WriteString(editor.terminal, completionList(names))
 	}
 
-	completed := line[:position] + insert + line[position:]
 	if utf8.RuneCountInString(completed) > terminalLineLimit {
+		editor.cycle = completionCycle{}
 		return line, position, true
 	}
-	return completed, position + len(insert), true
+	return completed, cursor, true
 }
 
 func (editor *shellTerminal) restore() error {

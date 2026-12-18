@@ -130,6 +130,70 @@ func quoteCompletion(text string, quote rune) (string, bool) {
 	}
 }
 
+// completionCycle steps through the names of an unclear word. A Tab that lists the names starts
+// a cycle. Each further Tab puts the next name in place of the word, and after the last name the
+// typed word comes back. A Tab continues the cycle only if the line and cursor did not change,
+// because the terminal reports only some keys to the editor.
+type completionCycle struct {
+	line     string // line after the last Tab
+	position int
+	before   string // line before the cursor when the cycle started
+	after    string // line after the cursor
+	names    []string
+	index    int // -1 selects the typed word
+	quote    rune
+	offset   int // length of the typed part of each name
+}
+
+// tab returns the line and cursor after a Tab, and the names to print.
+func (cycle *completionCycle) tab(line string, position int, find CompleteFunc) (string, int, []string) {
+	if cycle.names != nil && line == cycle.line && position == cycle.position {
+		for range len(cycle.names) + 1 {
+			cycle.index++
+			if cycle.index == len(cycle.names) {
+				cycle.index = -1
+			}
+			text := ""
+			if cycle.index >= 0 {
+				name := cycle.names[cycle.index]
+				if cycle.offset > len(name) {
+					continue
+				}
+				var ok bool
+				if text, ok = quoteCompletion(name[cycle.offset:], cycle.quote); !ok {
+					continue
+				}
+			}
+			cycle.line = cycle.before + text + cycle.after
+			cycle.position = len(cycle.before) + len(text)
+			return cycle.line, cycle.position, nil
+		}
+	}
+
+	*cycle = completionCycle{}
+	insert, names := find(line[:position])
+	completed := line[:position] + insert + line[position:]
+	cursor := position + len(insert)
+	if len(names) > 1 {
+		candidates := make([]Candidate, len(names))
+		for i, name := range names {
+			candidates[i] = Candidate{Name: name}
+		}
+		_, quote, _ := Words(line[:position])
+		*cycle = completionCycle{
+			line:     completed,
+			position: cursor,
+			before:   completed[:cursor],
+			after:    completed[cursor:],
+			names:    names,
+			index:    -1,
+			quote:    quote,
+			offset:   len(sharedExtension(candidates, 0, true)),
+		}
+	}
+	return completed, cursor, names
+}
+
 // completionList formats the names for the terminal.
 func completionList(names []string) string {
 	more := ""
