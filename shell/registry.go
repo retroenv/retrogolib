@@ -121,26 +121,209 @@ func (r *Registry) Run(ctx context.Context, input io.Reader, output, diagnostics
 	config := r.config
 	config.Complete = r.Complete
 	config.Execute = func(ctx context.Context, args []string, answer func() (string, error)) (bool, error) {
-		if args[0] == helpAlias {
-			args = slices.Concat([]string{"help"}, args[1:])
-		}
-		cmd, n := r.lookup(args)
-		if n > 0 {
-			if _, custom := r.commands["help"]; !custom && len(args) == n+1 && (args[n] == "--help" || args[n] == "-h") {
-				return false, r.help(output, args[:n])
+		done, err := r.execute(ctx, output, editor, r.helpRequest(args), answer)
+		if err != nil {
+			if hint := r.suggest(args); hint != "" {
+				err = fmt.Errorf("%w\nDid you mean %s?", err, hint)
 			}
-			return cmd.Run(ctx, args[n:], answer)
 		}
-		if _, ok := builtinDescriptions[args[0]]; ok {
-			return r.builtin(output, editor, args)
-		}
-		if r.config.Execute != nil {
-			return r.config.Execute(ctx, args, answer)
-		}
-		return false, fmt.Errorf("unknown command %q", args[0])
+		return done, err
 	}
 
 	return run(ctx, input, diagnostics, config, editor)
+}
+
+func (r *Registry) execute(ctx context.Context, output io.Writer, editor *shellTerminal, args []string,
+	answer func() (string, error)) (bool, error) {
+
+	cmd, n := r.lookup(args)
+	if n > 0 {
+		if _, custom := r.commands["help"]; !custom && len(args) == n+1 && (args[n] == "--help" || args[n] == "-h") {
+			return false, r.help(output, args[:n])
+		}
+		return cmd.Run(ctx, args[n:], answer)
+	}
+	if _, ok := builtinDescriptions[args[0]]; ok {
+		return r.builtin(output, editor, args)
+	}
+	if r.config.Execute != nil {
+		return r.config.Execute(ctx, args, answer)
+	}
+	return false, fmt.Errorf("unknown command %q", args[0])
+}
+
+// helpWords ask for help when they end a command. A FAT or POSIX path cannot be only a question
+// mark, so these words never hide an operand.
+var helpWords = []string{helpAlias, "-?", "/?"}
+
+// helpRequest rewrites the forms of a help request that users try into help and a command path:
+// "rom ?", "rom run --json ?", "?rom", "help ?" and "rom help" for a command with subcommands.
+func (r *Registry) helpRequest(args []string) []string {
+	last := len(args) - 1
+	switch {
+	case args[0] == "help" && len(args) == 2 && slices.Contains(helpWords, args[1]):
+		return []string{"help"}
+
+	case last > 0 && slices.Contains(helpWords, args[last]):
+		path := args[:last]
+		if path[0] == "help" || path[0] == helpAlias {
+			path = path[1:]
+		}
+		// Flags and operands before the question mark do not belong to the path.
+		if _, n := r.lookup(path); n > 0 {
+			path = path[:n]
+		}
+		return slices.Concat([]string{"help"}, path)
+
+	case args[0] == helpAlias || slices.Contains(helpWords, args[0]):
+		return slices.Concat([]string{"help"}, args[1:])
+
+	case strings.HasPrefix(args[0], helpAlias) && len(args[0]) > 1:
+		return slices.Concat([]string{"help", args[0][1:]}, args[1:])
+	}
+
+	// help in place of a subcommand. A command without subcommands gets the word as an operand,
+	// because it can be a file name.
+	if _, n := r.lookup(args); n > 0 && n == last && args[last] == "help" && r.hasSubcommands(args[:n]) {
+		if _, ok := r.commands[strings.Join(args, " ")]; !ok {
+			return slices.Concat([]string{"help"}, args[:n])
+		}
+	}
+	return args
+}
+
+func (r *Registry) hasSubcommands(path []string) bool {
+	prefix := strings.Join(path, " ") + " "
+	for name := range r.commands {
+		if strings.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// commandHabits maps names from other shells to the command that does the same. They only
+// produce suggestions, so a command named like a habit is not hidden.
+var commandHabits = map[string]string{
+	"bye": "exit", "q": "exit", "logout": "exit",
+	"cls":  "clear",
+	"copy": "cp", "del": "rm", "delete": "rm", "remove": "rm", "rd": "rm", "rmdir": "rm",
+	"dir": "ls", "ll": "ls", "list": "ls",
+	"man": "help", "h": "help",
+	"md":   "mkdir",
+	"move": "mv", "ren": "mv", "rename": "mv",
+	"type": "cat",
+}
+
+// suggest corrects the words of the command path that no command has, and returns the line that
+// the user probably meant, or an empty string. Flags and operands stay as typed.
+func (r *Registry) suggest(args []string) string {
+	known := make(map[string]bool, len(r.commands)+len(builtinDescriptions))
+	for name := range r.commands {
+		known[name] = true
+	}
+	for name := range builtinDescriptions {
+		known[name] = true
+	}
+
+	var path []string
+	changed := false
+	for i, word := range args {
+		if known[strings.Join(append(slices.Clone(path), word), " ")] {
+			path = append(path, word)
+			continue
+		}
+
+		// Collect the words that can follow the path.
+		prefix := strings.Join(path, " ")
+		var choices []string
+		for name := range known {
+			parts := strings.Fields(name)
+			if len(parts) == len(path)+1 && strings.Join(parts[:len(path)], " ") == prefix {
+				choices = append(choices, parts[len(path)])
+			}
+		}
+		best := ""
+		if !strings.HasPrefix(word, "-") && len(choices) > 0 {
+			best = closestWord(word, choices)
+		}
+		if best == "" {
+			if !changed {
+				// Nothing to correct, or a flag or operand follows a correct command.
+				return ""
+			}
+			// Keep the flags and operands after a corrected command.
+			path = append(path, args[i:]...)
+			break
+		}
+		path = append(path, best)
+		changed = true
+	}
+	if !changed {
+		return ""
+	}
+	return strings.Join(path, " ")
+}
+
+// closestWord returns the choice that the word probably means: the same word in another case,
+// a known habit, a unique prefix, or the only choice within two edits.
+func closestWord(word string, choices []string) string {
+	slices.Sort(choices)
+	lower := strings.ToLower(word)
+	if slices.Contains(choices, lower) {
+		return lower
+	}
+	if habit, ok := commandHabits[lower]; ok && slices.Contains(choices, habit) {
+		return habit
+	}
+
+	var prefixed, near []string
+	closest := 3
+	for _, choice := range choices {
+		if strings.HasPrefix(choice, lower) {
+			prefixed = append(prefixed, choice)
+		}
+		switch distance := editDistance(lower, choice); {
+		case distance < closest:
+			closest, near = distance, []string{choice}
+		case distance == closest:
+			near = append(near, choice)
+		}
+	}
+	switch {
+	case len(prefixed) == 1:
+		return prefixed[0]
+	case len(near) == 1 && len(lower) > 2:
+		return near[0]
+	}
+	return ""
+}
+
+// editDistance counts the insertions, deletions, substitutions and swaps of neighbors that
+// change a into b.
+func editDistance(a, b string) int {
+	x, y := []rune(a), []rune(b)
+	rows := make([][]int, len(x)+1)
+	for i := range rows {
+		rows[i] = make([]int, len(y)+1)
+		rows[i][0] = i
+	}
+	for j := range rows[0] {
+		rows[0][j] = j
+	}
+	for i := 1; i <= len(x); i++ {
+		for j := 1; j <= len(y); j++ {
+			cost := 1
+			if x[i-1] == y[j-1] {
+				cost = 0
+			}
+			rows[i][j] = min(rows[i-1][j]+1, rows[i][j-1]+1, rows[i-1][j-1]+cost)
+			if i > 1 && j > 1 && x[i-1] == y[j-2] && x[i-2] == y[j-1] {
+				rows[i][j] = min(rows[i][j], rows[i-2][j-2]+1)
+			}
+		}
+	}
+	return rows[len(x)][len(y)]
 }
 
 // Complete returns the next command word or argument at the cursor.

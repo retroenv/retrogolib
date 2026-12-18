@@ -29,7 +29,36 @@ func TestShellTerminalHistoryAndEditing(t *testing.T) {
 	assert.Equal(t, "ls sd:/games", terminalLine(t, master, editor, "\x1b[A\r", true))
 	assert.Equal(t, "ls sd:/game", terminalLine(t, master, editor, "\x1b[A\x7f\r", true))
 	assert.Equal(t, "draft", terminalLine(t, master, editor, "draft\x1b[A\x1b[B\r", true))
-	assert.Equal(t, "", terminalLine(t, master, editor, "delete\x1b[D\x03", true))
+	// At a confirmation, Ctrl-C clears the answer.
+	assert.Equal(t, "", terminalLine(t, master, editor, "delete\x1b[D\x03", false))
+	after, err := term.GetState(int(slave.Fd()))
+	assert.NoError(t, err)
+	assert.Equal(t, before, after)
+}
+
+// Ctrl-C at the command prompt ends the shell like Ctrl-D, also with text on the line.
+func TestShellTerminalInterruptEndsInput(t *testing.T) {
+	master, slave := openTestTerminal(t)
+	editor := newShellEditor(slave, slave)
+	assert.NotNil(t, editor)
+	before, err := term.GetState(int(slave.Fd()))
+	assert.NoError(t, err)
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := editor.read(shellReadRequest{prompt: "test> ", history: true})
+		done <- err
+	}()
+	waitTerminalPrompt(t, master, "test> ")
+	_, err = io.WriteString(master, "ls\x03")
+	assert.NoError(t, err)
+
+	select {
+	case err := <-done:
+		assert.ErrorIs(t, err, io.EOF)
+	case <-time.After(2 * time.Second):
+		t.Fatal("terminal read timed out")
+	}
 	after, err := term.GetState(int(slave.Fd()))
 	assert.NoError(t, err)
 	assert.Equal(t, before, after)

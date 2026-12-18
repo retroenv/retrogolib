@@ -52,6 +52,8 @@ type shellTerminalIO struct {
 	io.Reader
 	io.Writer
 	pending []byte
+	// interruptQuits makes Ctrl-C end the read with errInterrupt.
+	interruptQuits bool
 }
 
 type shellHistory struct {
@@ -123,7 +125,11 @@ func (stream *shellTerminalIO) readKey() (string, error) {
 			return "", fmt.Errorf("reading key: %w", err)
 		}
 		if buf[i] == 3 {
-			// Ctrl-C moves to the end, clears the line and submits the empty line.
+			if stream.interruptQuits {
+				return "", errInterrupt
+			}
+			// At a confirmation, Ctrl-C moves to the end, clears the line and submits the
+			// empty line, which declines.
 			return "\x05\x15\r", nil
 		}
 
@@ -186,6 +192,8 @@ func (editor *shellTerminal) read(request shellReadRequest) (line string, err er
 		}
 	}()
 	editor.history.enabled = request.history
+	// Only the command prompt keeps history. Ctrl-C there ends the shell.
+	editor.stream.interruptQuits = request.history
 	overflow := false
 	editor.cycle = completionCycle{}
 	var search historySearch
@@ -209,6 +217,10 @@ func (editor *shellTerminal) read(request shellReadRequest) (line string, err er
 	}
 	editor.terminal.SetPrompt(request.prompt)
 	line, err = editor.terminal.ReadLine()
+	if errors.Is(err, errInterrupt) {
+		_, _ = io.WriteString(editor.terminal, "\n")
+		return "", fmt.Errorf("reading terminal line: %w", io.EOF)
+	}
 	if err != nil {
 		return line, fmt.Errorf("reading terminal line: %w", err)
 	}
