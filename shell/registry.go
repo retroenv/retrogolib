@@ -15,9 +15,12 @@ import (
 	"golang.org/x/term"
 )
 
+// helpAlias is a short name for help.
+const helpAlias = "?"
+
 var builtinDescriptions = map[string]string{
 	"exit":    "Close the session.",
-	"help":    "List commands or show command help.",
+	"help":    "List commands or show command help. ? does the same.",
 	"clear":   "Clear the terminal screen.",
 	"history": "List commands from this terminal session.",
 }
@@ -118,6 +121,9 @@ func (r *Registry) Run(ctx context.Context, input io.Reader, output, diagnostics
 	config := r.config
 	config.Complete = r.Complete
 	config.Execute = func(ctx context.Context, args []string, answer func() (string, error)) (bool, error) {
+		if args[0] == helpAlias {
+			args = slices.Concat([]string{"help"}, args[1:])
+		}
 		cmd, n := r.lookup(args)
 		if n > 0 {
 			if _, custom := r.commands["help"]; !custom && len(args) == n+1 && (args[n] == "--help" || args[n] == "-h") {
@@ -146,7 +152,7 @@ func (r *Registry) Complete(line string) (string, []string) {
 	last := len(words) - 1
 	before := words[:last]
 	word := words[last]
-	help := len(before) > 0 && before[0] == "help"
+	help := len(before) > 0 && (before[0] == "help" || before[0] == helpAlias)
 	if help {
 		before = before[1:]
 	}

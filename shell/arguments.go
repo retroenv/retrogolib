@@ -128,12 +128,20 @@ func (spec Arguments) flagCandidates(used set.Set[string]) []Candidate {
 
 // Files completes a local path.
 func Files(word string, quote rune) (string, []string) {
-	return files(word, quote, false)
+	return files(word, quote, false, nil)
+}
+
+// FilesWithExtensions completes a local directory or a file with one of the
+// extensions, such as .nes. The extensions match in any case.
+func FilesWithExtensions(extensions ...string) ValueFunc {
+	return func(word string, quote rune) (string, []string) {
+		return files(word, quote, false, extensions)
+	}
 }
 
 // Directories completes a local directory.
 func Directories(word string, quote rune) (string, []string) {
-	return files(word, quote, true)
+	return files(word, quote, true, nil)
 }
 
 // Choices completes a value from a fixed list.
@@ -165,7 +173,7 @@ type boolFlag interface {
 	IsBoolFlag() bool
 }
 
-func files(word string, quote rune, dirs bool) (string, []string) {
+func files(word string, quote rune, dirs bool, extensions []string) (string, []string) {
 	folder, base := filepath.Split(word)
 	entries, err := os.ReadDir(filepath.Clean(folder))
 	if err != nil {
@@ -174,7 +182,7 @@ func files(word string, quote rune, dirs bool) (string, []string) {
 
 	var candidates []Candidate
 	for _, entry := range entries {
-		if dirs && !entry.IsDir() {
+		if !entry.IsDir() && (dirs || !hasExtension(entry.Name(), extensions)) {
 			continue
 		}
 		if strings.HasPrefix(entry.Name(), ".") && !strings.HasPrefix(base, ".") {
@@ -184,6 +192,21 @@ func files(word string, quote rune, dirs bool) (string, []string) {
 	}
 
 	return Match(base, quote, candidates)
+}
+
+// hasExtension reports whether the name has one of the extensions. No
+// extensions match every name.
+func hasExtension(name string, extensions []string) bool {
+	if len(extensions) == 0 {
+		return true
+	}
+	ext := filepath.Ext(name)
+	for _, want := range extensions {
+		if strings.EqualFold(ext, want) {
+			return true
+		}
+	}
+	return false
 }
 
 func printableName(name string) bool {

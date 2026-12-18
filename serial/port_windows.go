@@ -79,15 +79,22 @@ func (p *Port) Read(buf []byte) (int, error) {
 	}
 
 	p.mu.Lock()
-	deadline := time.Now().Add(p.timeout)
+	timeout := p.timeout
 	p.mu.Unlock()
 
-	// The usbser driver can end a read with no data about one timer tick
-	// after it starts, long before the total timeout, because it applies
-	// the read interval timeout before the first byte. Repeat an empty
-	// read until the timeout has passed.
+	return readUntil(time.Now().Add(timeout), func() (int, error) {
+		return p.transfer(buf, windows.ReadFile)
+	})
+}
+
+// readUntil repeats an empty read until the deadline passes. The usbser
+// driver can end a read with no data about one timer tick after it starts,
+// long before the total timeout, because it applies the read interval
+// timeout before the first byte. A reply that arrives after such a read
+// would otherwise be taken as the reply to the next request.
+func readUntil(deadline time.Time, read func() (int, error)) (int, error) {
 	for {
-		n, err := p.transfer(buf, windows.ReadFile)
+		n, err := read()
 		if err != nil && !errors.Is(err, windows.ERROR_TIMEOUT) {
 			return n, err
 		}

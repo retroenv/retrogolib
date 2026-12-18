@@ -71,6 +71,61 @@ func TestCloseStopsPendingIO(t *testing.T) {
 	}
 }
 
+// An empty read before the deadline must not end Read. The usbser driver
+// returns such reads about one timer tick after a read starts.
+func TestReadUntilRetriesEarlyEmptyReads(t *testing.T) {
+	calls := 0
+	n, err := readUntil(time.Now().Add(time.Second), func() (int, error) {
+		calls++
+		if calls < 4 {
+			return 0, nil
+		}
+		return 3, nil
+	})
+	assert.NoError(t, err)
+	assert.Equal(t, 3, n)
+	assert.Equal(t, 4, calls)
+}
+
+func TestReadUntilTimeout(t *testing.T) {
+	start := time.Now()
+	calls := 0
+	n, err := readUntil(start.Add(50*time.Millisecond), func() (int, error) {
+		calls++
+		time.Sleep(5 * time.Millisecond)
+		return 0, windows.ERROR_TIMEOUT
+	})
+	assert.ErrorIs(t, err, ErrTimeout)
+	assert.ErrorIs(t, err, os.ErrDeadlineExceeded)
+	assert.Equal(t, 0, n)
+	assert.True(t, time.Since(start) >= 50*time.Millisecond)
+	assert.True(t, calls > 1)
+}
+
+// A read error other than a timeout ends the read at once with the bytes
+// that arrived.
+func TestReadUntilError(t *testing.T) {
+	calls := 0
+	n, err := readUntil(time.Now().Add(time.Second), func() (int, error) {
+		calls++
+		return 2, os.ErrClosed
+	})
+	assert.ErrorIs(t, err, os.ErrClosed)
+	assert.Equal(t, 2, n)
+	assert.Equal(t, 1, calls)
+}
+
+// A past deadline still allows one read, so that a zero timeout polls.
+func TestReadUntilPastDeadline(t *testing.T) {
+	calls := 0
+	_, err := readUntil(time.Now().Add(-time.Second), func() (int, error) {
+		calls++
+		return 0, nil
+	})
+	assert.ErrorIs(t, err, ErrTimeout)
+	assert.Equal(t, 1, calls)
+}
+
 func pipePort(t *testing.T, suffix string) *Port {
 	t.Helper()
 

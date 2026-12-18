@@ -62,6 +62,7 @@ func TestRegistry(t *testing.T) {
 	tests := map[string]string{
 		"color s":          "et ",
 		"help color s":     "et ",
+		"? color s":        "et ",
 		"paint --fo":       "rce ",
 		"paint --force=fa": "lse ",
 		"paint --force bl": "ue ",
@@ -120,4 +121,31 @@ func TestDirectories(t *testing.T) {
 	assert.Equal(t, "\\ folder/", insert)
 	insert, _ = shell.Files("a", 0)
 	assert.Equal(t, "\\ f", insert)
+}
+
+// ? is a short name for help.
+func TestHelpAlias(t *testing.T) {
+	sh := shell.New(shell.Config{})
+	assert.NoError(t, sh.Register(shell.Command{
+		Name:        "color set",
+		Description: "Choose a color.",
+		Run:         func(context.Context, []string, func() (string, error)) (bool, error) { return false, nil },
+	}))
+	var out bytes.Buffer
+	assert.NoError(t, sh.Run(t.Context(), strings.NewReader("?\n? color\n"), &out, io.Discard))
+	assert.Equal(t, 2, strings.Count(out.String(), "Choose a color."))
+	assert.Contains(t, out.String(), "? does the same")
+}
+
+func TestFilesWithExtensions(t *testing.T) {
+	t.Chdir(t.TempDir())
+	assert.NoError(t, os.Mkdir("games", 0o700))
+	for _, name := range []string{"game.nes", "GAME2.NES", "disk.fds", "game.txt"} {
+		assert.NoError(t, os.WriteFile(name, nil, 0o600))
+	}
+	complete := shell.FilesWithExtensions(".nes", ".fds")
+	_, names := complete("", 0)
+	assert.Equal(t, []string{"GAME2.NES", "disk.fds", "game.nes", "games/"}, names)
+	insert, _ := complete("game.", 0)
+	assert.Equal(t, "nes ", insert)
 }
