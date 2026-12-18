@@ -12,14 +12,12 @@ debuggers, disassemblers, and system-specific utilities.
 
 ## Features
 
-* **CPU emulation** - Chip-8, 6502-family, and Z80 emulators with tested instruction implementations
-* **Instruction definitions** - x86 definitions from the 8086 through the 80486 for static analysis tools
-* **System helpers** - NES cartridge, mapper, register, and parameter support
-* **CGO-free GUI support** - Cross-platform rendering through SDL3 with SDL2 fallback on Linux, Windows, macOS, and FreeBSD
-* **CGO-free audio support** - PCM playback through SDL3 with SDL2 fallback, concurrency-safe controls, and asynchronous error reporting
-* **MCP server toolkit** - Model Context Protocol server that exposes tools, resources, and prompts through stdio or streamable HTTP
-* **Tooling utilities** - Packages for CLI applications, configuration, structured logging, input, assertions, and sets
-* **Small dependency footprint** - Go 1.25+ with only `ebitengine/purego` as an external dependency
+* **CPU emulation** - Chip-8, 6502-family, and Z80 emulators
+* **Static analysis** - x86 instruction definitions, known-bit analysis, and CPU transfer records
+* **System emulation** - NES cartridge, mapper, and register support
+* **Graphics and audio** - SDL3 rendering and PCM playback with SDL2 fallback
+* **Cross-platform support** - CGO-free operation on Linux, macOS, and Windows
+* **Small dependency footprint** - Go 1.26+ with two external dependencies
 
 ## Installation
 
@@ -37,9 +35,12 @@ import "github.com/retroenv/retrogolib/arch/cpu/cpu6502"
 
 ## Packages
 
+    ├─ analysis                    fixed-width known-bit values and CPU transfer analysis
+    │  └─ knownbits                fixed-width integers with known-zero and known-one bits
     ├─ app                         common application and service helpers
     ├─ arch                        shared architecture constants and types
     │  ├─ cpu
+    │  │  ├─ analysis              local machine-transfer records and logical register views
     │  │  ├─ chip8                 Chip-8 virtual machine
     │  │  ├─ cpu6502               MOS 6502-family emulator, including NMOS and 65C02 variants
     │  │  ├─ x86                   Intel x86 instruction definitions from 8086 through 80486
@@ -56,7 +57,7 @@ import "github.com/retroenv/retrogolib/arch/cpu/cpu6502"
     ├─ buildinfo                   release metadata reading and version formatting
     ├─ cli                         subcommands, aliases, global flags, and positional arguments
     ├─ config                      configuration loading, parsing, and persistence
-    ├─ gui                         CGO-free GUI rendering abstractions
+    ├─ gui                         GUI rendering abstractions
     │  ├─ internal/framebuffer     frame-buffer helpers for GUI backends
     │  ├─ sdl2                     SDL2 GUI backend
     │  └─ sdl3                     SDL3 GUI backend
@@ -66,6 +67,7 @@ import "github.com/retroenv/retrogolib/arch/cpu/cpu6502"
     ├─ log                         nil-safe structured logging built on log/slog
     ├─ mcp                         Model Context Protocol server for tools, resources, and prompts
     ├─ renderer                    shared types to register and select audio and GUI renderers
+    ├─ serial                      serial port access and listing on Linux, macOS, and Windows
     └─ set                         generic set data structures and operations
 
 For package-level APIs and examples, see the [Go package documentation](https://pkg.go.dev/github.com/retroenv/retrogolib).
