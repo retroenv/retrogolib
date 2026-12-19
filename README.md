@@ -17,7 +17,7 @@ debuggers, disassemblers, and system-specific utilities.
 * **System emulation** - NES cartridge, mapper, and register support
 * **Graphics and audio** - SDL3 rendering and PCM playback with SDL2 fallback
 * **Cross-platform support** - CGO-free operation on Linux, macOS, and Windows
-* **Small dependency footprint** - Go 1.26+ with two external dependencies
+* **Small dependency footprint** - Go 1.26+ with three external dependencies
 
 ## Installation
 
@@ -68,6 +68,7 @@ import "github.com/retroenv/retrogolib/arch/cpu/cpu6502"
     ├─ mcp                         Model Context Protocol server for tools, resources, and prompts
     ├─ renderer                    shared types to register and select audio and GUI renderers
     ├─ serial                      serial port access and listing on Linux, macOS, and Windows
-    └─ set                         generic set data structures and operations
+    ├─ set                         generic set data structures and operations
+    └─ shell                       interactive command shell with completion, suggestions, and history
 
 For package-level APIs and examples, see the [Go package documentation](https://pkg.go.dev/github.com/retroenv/retrogolib).
