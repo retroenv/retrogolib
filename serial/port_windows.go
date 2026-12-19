@@ -27,6 +27,8 @@ type Port struct {
 	closed  bool
 	mu      sync.Mutex
 	pending sync.WaitGroup
+	// timeout is the read timeout. mu guards it.
+	timeout time.Duration
 
 	handle windows.Handle
 }
@@ -76,17 +78,26 @@ func (p *Port) Read(buf []byte) (int, error) {
 		return 0, p.checkOpen()
 	}
 
-	n, err := p.transfer(buf, windows.ReadFile)
-	if errors.Is(err, windows.ERROR_TIMEOUT) {
-		return n, ErrTimeout
+	p.mu.Lock()
+	deadline := time.Now().Add(p.timeout)
+	p.mu.Unlock()
+
+	// The usbser driver can end a read with no data about one timer tick
+	// after it starts, long before the total timeout, because it applies
+	// the read interval timeout before the first byte. Repeat an empty
+	// read until the timeout has passed.
+	for {
+		n, err := p.transfer(buf, windows.ReadFile)
+		if err != nil && !errors.Is(err, windows.ERROR_TIMEOUT) {
+			return n, err
+		}
+		if n > 0 {
+			return n, nil
+		}
+		if !time.Now().Before(deadline) {
+			return 0, ErrTimeout
+		}
 	}
-	if err != nil {
-		return n, err
-	}
-	if n == 0 {
-		return 0, ErrTimeout
-	}
-	return n, nil
 }
 
 // ResetInputBuffer discards the received data that was not read.
@@ -128,6 +139,9 @@ func (p *Port) SetReadTimeout(timeout time.Duration) error {
 	if err := windows.SetCommTimeouts(p.handle, &settings); err != nil {
 		return fmt.Errorf("setting serial timeout: %w", err)
 	}
+	p.mu.Lock()
+	p.timeout = time.Duration(ms) * time.Millisecond
+	p.mu.Unlock()
 	return nil
 }
 
