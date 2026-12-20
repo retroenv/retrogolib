@@ -48,4 +48,4 @@ jobs:
         run: make build-platforms
 
       - name: Compile serial tests for 32-bit Windows
-        run: GOOS=windows GOARCH=386 CGO_ENABLED=0 go test -c -o /dev/null ./serial
+        run: GOOS=windows GOARCH=386 CGO_ENABLED=0 go test -c -o /dev/null ./host/serial

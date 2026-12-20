@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/retroenv/retrogolib/assert"
-	"github.com/retroenv/retrogolib/shell"
+	"github.com/retroenv/retrogolib/cli/shell"
 )
 
 func TestArgumentCompletion(t *testing.T) {

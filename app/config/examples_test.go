@@ -6,7 +6,7 @@ import (
 	"log"
 	"strings"
 
-	"github.com/retroenv/retrogolib/config"
+	"github.com/retroenv/retrogolib/app/config"
 )
 
 // Example demonstrates basic configuration loading.

@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/retroenv/retrogolib/log"
+	"github.com/retroenv/retrogolib/app/log"
 )
 
 // Method names implemented by the server.

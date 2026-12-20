@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/retroenv/retrogolib/log"
+	"github.com/retroenv/retrogolib/app/log"
 	"github.com/retroenv/retrogolib/mcp"
 )
 

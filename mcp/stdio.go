@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/retroenv/retrogolib/log"
+	"github.com/retroenv/retrogolib/app/log"
 )
 
 // Serve reads one JSON-RPC message per line from r and writes the responses

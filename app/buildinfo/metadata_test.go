@@ -5,8 +5,8 @@ import (
 	"runtime/debug"
 	"testing"
 
+	"github.com/retroenv/retrogolib/app/buildinfo"
 	"github.com/retroenv/retrogolib/assert"
-	"github.com/retroenv/retrogolib/buildinfo"
 )
 
 // Test markers are separate from the implementation constants.

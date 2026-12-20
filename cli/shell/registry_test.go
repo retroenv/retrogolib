@@ -13,7 +13,7 @@ import (
 
 	"github.com/retroenv/retrogolib/assert"
 	"github.com/retroenv/retrogolib/cli"
-	"github.com/retroenv/retrogolib/shell"
+	"github.com/retroenv/retrogolib/cli/shell"
 )
 
 func ExampleRegistry_Register() {

@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/retroenv/retrogolib/app/buildinfo"
 	"github.com/retroenv/retrogolib/assert"
-	"github.com/retroenv/retrogolib/buildinfo"
 )
 
 const testVersion = "v1.0.0"

@@ -5,8 +5,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/retroenv/retrogolib/app/log"
 	"github.com/retroenv/retrogolib/assert"
-	"github.com/retroenv/retrogolib/log"
 	"github.com/retroenv/retrogolib/mcp"
 )
 
