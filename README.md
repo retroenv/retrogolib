@@ -51,24 +51,40 @@ import "github.com/retroenv/retrogolib/arch/cpu/cpu6502"
     │     ├─ parameter             assembler-compatible instruction parameter formatting
     │     └─ register              NES memory-register constants
     ├─ assert                      test assertion helpers
-    ├─ audio                       PCM formats and playback controls
-    │  ├─ sdl2                     SDL2 audio backend
-    │  └─ sdl3                     SDL3 audio backend
     ├─ buildinfo                   release metadata reading and version formatting
     ├─ cli                         subcommands, aliases, global flags, and positional arguments
     ├─ config                      configuration loading, parsing, and persistence
-    ├─ gui                         GUI rendering abstractions
-    │  ├─ internal/framebuffer     frame-buffer helpers for GUI backends
-    │  ├─ sdl2                     SDL2 GUI backend
-    │  └─ sdl3                     SDL3 GUI backend
     ├─ host                        frame presentation, audio playback, and headless operation
-    ├─ input                       keyboard and controller input helpers
+    │  ├─ audio                    PCM formats and playback controls
+    │  │  ├─ sdl2                  SDL2 audio backend
+    │  │  └─ sdl3                  SDL3 audio backend
+    │  ├─ gui                      GUI rendering interfaces
+    │  │  ├─ internal/framebuffer  frame-buffer helpers for GUI backends
+    │  │  ├─ sdl2                  SDL2 GUI backend
+    │  │  └─ sdl3                  SDL3 GUI backend
+    │  ├─ input                    keyboard and controller input helpers
+    │  └─ renderer                 types for audio and GUI backend selection
     ├─ internal                    shared dynamic-library, SDL subsystem, and renderer registry helpers
     ├─ log                         nil-safe structured logging built on log/slog
     ├─ mcp                         Model Context Protocol server for tools, resources, and prompts
-    ├─ renderer                    shared types to register and select audio and GUI renderers
     ├─ serial                      serial port access and listing on Linux, macOS, and Windows
     ├─ set                         generic set data structures and operations
     └─ shell                       interactive command shell with completion, suggestions, and history
 
 For package-level APIs and examples, see the [Go package documentation](https://pkg.go.dev/github.com/retroenv/retrogolib).
+
+## Update desktop imports
+
+Change the paths after `github.com/retroenv/retrogolib/` in your imports.
+Keep the Go package names and the import path of the `host` frontend.
+You can use each backend independently.
+
+| Previous path | New path |
+|---|---|
+| `audio` | `host/audio` |
+| `gui` | `host/gui` |
+| `input` | `host/input` |
+| `renderer` | `host/renderer` |
+
+Apply the same changes to imports that register SDL backends. For example,
+use `_ "github.com/retroenv/retrogolib/host/gui/sdl3"` to register the SDL3 GUI backend.

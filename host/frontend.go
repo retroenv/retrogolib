@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/retroenv/retrogolib/audio"
-	"github.com/retroenv/retrogolib/gui"
+	"github.com/retroenv/retrogolib/host/audio"
+	"github.com/retroenv/retrogolib/host/gui"
 )
 
 // Backend supplies video, input, and audio for a console.

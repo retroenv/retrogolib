@@ -6,7 +6,7 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/retroenv/retrogolib/renderer"
+	"github.com/retroenv/retrogolib/host/renderer"
 )
 
 // Priorities of the SDL renderers. A newer SDL major version runs before an older one.

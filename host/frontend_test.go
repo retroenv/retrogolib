@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/retroenv/retrogolib/assert"
-	"github.com/retroenv/retrogolib/audio"
-	"github.com/retroenv/retrogolib/gui"
+	"github.com/retroenv/retrogolib/host/audio"
+	"github.com/retroenv/retrogolib/host/gui"
 )
 
 type testBackend struct {
