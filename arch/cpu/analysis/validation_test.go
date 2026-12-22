@@ -62,6 +62,60 @@ func TestInvalidResultRecords(t *testing.T) {
 	}
 }
 
+// TestCopyNeedsCoveringWrite checks copies against one byte write at offset 8.
+func TestCopyNeedsCoveringWrite(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name              string
+		sourceBits        knownbits.Width
+		destinationOffset knownbits.Width
+		destinationBits   knownbits.Width
+		valid             bool
+	}{
+		{name: "written byte", sourceBits: 8, destinationOffset: 8, destinationBits: 8, valid: true},
+		{name: "part of the written byte", sourceBits: 4, destinationOffset: 10, destinationBits: 4, valid: true},
+		{name: "below the write", sourceBits: 8, destinationOffset: 0, destinationBits: 8},
+		{name: "starts below the write", sourceBits: 16, destinationOffset: 0, destinationBits: 16},
+		{name: "ends above the write", sourceBits: 8, destinationOffset: 12, destinationBits: 8},
+		{name: "different sizes", sourceBits: 7, destinationOffset: 8, destinationBits: 8},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			result := Result[int, uint32, uint16]{
+				Reason:          Supported,
+				EffectsComplete: true,
+				Writes: []Write[int, uint32]{
+					{
+						View: View[int]{
+							Offset: 8,
+							Bits:   8,
+						},
+						Rule: Preserve,
+					},
+				},
+				Copies: []Copy[int]{
+					{
+						Source: View[int]{
+							Storage: 1,
+							Bits:    test.sourceBits,
+						},
+						Destination: View[int]{
+							Offset: test.destinationOffset,
+							Bits:   test.destinationBits,
+						},
+					},
+				},
+			}
+			assert.Equal(t, test.valid, result.Valid(func(int) knownbits.Width {
+				return 24
+			}))
+		})
+	}
+}
+
 func TestMemoryEventValidation(t *testing.T) {
 	t.Parallel()
 

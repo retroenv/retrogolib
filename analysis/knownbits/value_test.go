@@ -1,6 +1,7 @@
 package knownbits
 
 import (
+	"slices"
 	"testing"
 	"unsafe"
 
@@ -75,6 +76,26 @@ func TestInvalidConstructionAndFacts(t *testing.T) {
 		assert.False(t, known)
 		_, _, valid := value.UnsignedRange(8)
 		assert.False(t, valid)
+	}
+}
+
+func TestJoinExhaustive(t *testing.T) {
+	t.Parallel()
+
+	cases := byteCases(4)
+	for _, left := range cases {
+		for _, right := range cases {
+			zero := uint8(15)
+			one := uint8(15)
+			for _, number := range slices.Concat(left.numbers, right.numbers) {
+				zero &= ^number
+				one &= number
+			}
+			fact, valid := Join(4, left.fact, right.fact)
+			assert.True(t, valid)
+			assert.Equal(t, zero, fact.KnownZero)
+			assert.Equal(t, one, fact.KnownOne)
+		}
 	}
 }
 

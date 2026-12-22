@@ -72,6 +72,28 @@ func TestArithmeticWidthsAndBoundaries(t *testing.T) {
 	}
 }
 
+func TestCarryAndBorrowAtBoundaries(t *testing.T) {
+	t.Parallel()
+
+	for left := range uint8(16) {
+		for right := range uint8(16) {
+			leftFact, _ := NewConstant[uint8](4, left)
+			rightFact, _ := NewConstant[uint8](4, right)
+			for boundary := Width(1); boundary <= 4; boundary++ {
+				mask := uint8(1)<<boundary - 1
+				lowLeft := left & mask
+				lowRight := right & mask
+				carry, valid := CarryAt(4, leftFact, rightFact, BitClear, boundary)
+				assert.True(t, valid)
+				assert.Equal(t, oracleBit(predicateEvent(lowLeft+lowRight > mask)), carry)
+				borrow, valid := BorrowAt(4, leftFact, rightFact, BitClear, boundary)
+				assert.True(t, valid)
+				assert.Equal(t, oracleBit(predicateEvent(lowLeft < lowRight)), borrow)
+			}
+		}
+	}
+}
+
 func TestPartialArithmeticCarryProofs(t *testing.T) {
 	t.Parallel()
 
