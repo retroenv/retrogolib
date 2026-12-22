@@ -173,3 +173,63 @@ func TestCompiledSchemaOwnsItsDataAndSupportsConcurrentValidation(t *testing.T) 
 	}
 	work.Wait()
 }
+
+func TestExponentDigitLimit(t *testing.T) {
+	schema, err := Compile(json.RawMessage(`{"properties":{"a":{"type":"number"},"list":{"items":{"type":"number"}}}}`))
+	assert.NoError(t, err)
+
+	atLimit := strings.Repeat("7", DefaultMaxExponentDigits)
+	aboveLimit := atLimit + "7"
+	zeros := strings.Repeat("0", DefaultMaxExponentDigits)
+	tests := []struct {
+		name  string
+		value string // the verb is the exponent
+		path  string
+	}{
+		{name: "root", value: `1e%s`, path: "value "},
+		{name: "upper case", value: `1E%s`, path: "value "},
+		{name: "positive sign", value: `{"a":1e+%s}`, path: "value.a "},
+		{name: "negative sign", value: `{"a":-1.5e-%s}`, path: "value.a "},
+		{name: "nested", value: `{"list":[1,2e%s]}`, path: "value.list[1] "},
+		{name: "not in the schema", value: `{"other":{"deep":[{"x":1e%s}]}}`, path: "value.other.deep[0].x "},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, exponent := range []string{atLimit, zeros} {
+				raw := strings.Replace(tt.value, "%s", exponent, 1)
+				assert.NoError(t, schema.Validate(json.RawMessage(raw)))
+			}
+
+			for _, exponent := range []string{aboveLimit, zeros + "1"} {
+				raw := json.RawMessage(strings.Replace(tt.value, "%s", exponent, 1))
+				err := schema.Validate(raw)
+				assert.ErrorContains(t, err, tt.path+"has an exponent with more than 100 digits")
+				assert.False(t, strings.Contains(err.Error(), exponent))
+
+				raised := schema.WithMaxExponentDigits(DefaultMaxExponentDigits + 1)
+				assert.NoError(t, raised.Validate(raw))
+			}
+		})
+	}
+}
+
+func TestWithMaxExponentDigits(t *testing.T) {
+	schema, err := Compile(json.RawMessage(`{"type":"number"}`))
+	assert.NoError(t, err)
+
+	limited := schema.WithMaxExponentDigits(2)
+	assert.NoError(t, limited.Validate(json.RawMessage(`1e10`)))
+	assert.Error(t, limited.Validate(json.RawMessage(`1e100`)))
+	// The receiver keeps its limit.
+	assert.NoError(t, schema.Validate(json.RawMessage(`1e100`)))
+
+	for _, digits := range []int{0, -1} {
+		reset := limited.WithMaxExponentDigits(digits)
+		assert.NoError(t, reset.Validate(json.RawMessage(`1e`+strings.Repeat("7", DefaultMaxExponentDigits))))
+		assert.Error(t, reset.Validate(json.RawMessage(`1e`+strings.Repeat("7", DefaultMaxExponentDigits+1))))
+	}
+
+	var absent *Schema
+	assert.ErrorIs(t, absent.WithMaxExponentDigits(1).Validate(json.RawMessage(`1`)), ErrInvalidSchema)
+}

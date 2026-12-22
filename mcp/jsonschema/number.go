@@ -2,7 +2,9 @@ package jsonschema
 
 import (
 	"encoding/json"
+	"fmt"
 	"math/big"
+	"slices"
 	"strings"
 )
 
@@ -49,27 +51,8 @@ func (number *schemaNumber) compareMagnitude(other *schemaNumber) int {
 		return order
 	}
 
-	for index := range max(len(number.digits), len(other.digits)) {
-		a := byte('0')
-		b := byte('0')
-		if index < len(number.digits) {
-			a = number.digits[index]
-		}
-
-		if index < len(other.digits) {
-			b = other.digits[index]
-		}
-
-		switch {
-		case a < b:
-			return -1
-
-		case a > b:
-			return 1
-		}
-	}
-
-	return 0
+	// The digits have no trailing zeros, so a prefix is the smaller number.
+	return strings.Compare(number.digits, other.digits)
 }
 
 func parseSchemaNumber(raw json.Number) *schemaNumber {
@@ -100,6 +83,55 @@ func parseSchemaNumber(raw json.Number) *schemaNumber {
 	number.exponent.Add(&number.exponent, big.NewInt(int64(shift)))
 
 	return number
+}
+
+// checkExponents limits the exponent digits of all numbers in a decoded value.
+// The time to parse an exponent increases with the square of its length.
+func checkExponents(value any, limit int) error {
+	path, found := findLongExponent(value, limit)
+	if !found {
+		return nil
+	}
+
+	slices.Reverse(path)
+
+	return fmt.Errorf("value%s has an exponent with more than %d digits", strings.Join(path, ""), limit)
+}
+
+// findLongExponent returns the path to a number that exceeds the limit. The
+// path starts at the innermost element.
+func findLongExponent(value any, limit int) (path []string, found bool) {
+	switch value := value.(type) {
+	case json.Number:
+		return nil, exponentDigits(value.String()) > limit
+
+	case []any:
+		for index, child := range value {
+			if path, found := findLongExponent(child, limit); found {
+				return append(path, fmt.Sprintf("[%d]", index)), true
+			}
+		}
+
+	case map[string]any:
+		for name, child := range value {
+			if path, found := findLongExponent(child, limit); found {
+				return append(path, "."+name), true
+			}
+		}
+	}
+
+	return nil, false
+}
+
+// exponentDigits counts the exponent digits of a valid JSON number. The count
+// includes leading zeros, but not the sign.
+func exponentDigits(text string) int {
+	index := strings.IndexAny(text, "eE")
+	if index < 0 {
+		return 0
+	}
+
+	return len(strings.TrimLeft(text[index+1:], "+-"))
 }
 
 // canonicalJSON gives equal numbers, such as 1 and 1.0, the same key.

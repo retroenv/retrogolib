@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 
+	"github.com/retroenv/retrogolib/app/log"
 	"github.com/retroenv/retrogolib/assert"
 	"github.com/retroenv/retrogolib/mcp/jsonschema"
 )
@@ -60,4 +62,51 @@ func TestSchemaAnnotationsDoNotChangeValidation(t *testing.T) {
 	schema, err := CompileSchema(raw)
 	assert.NoError(t, err)
 	assert.NoError(t, schema.Validate(json.RawMessage(`"not base64"`)))
+}
+
+func TestToolCallExponentLimit(t *testing.T) {
+	// The exponent is zero, so that the test can decode the result to a float64.
+	number := func(digits int) string {
+		return `1e` + strings.Repeat("0", digits)
+	}
+	tests := []struct {
+		name      string
+		option    int
+		arguments string
+		output    string
+		want      string
+	}{
+		{name: "default at limit", arguments: number(100), output: number(100)},
+		{name: "default above limit", arguments: number(101), output: `1`,
+			want: "invalid arguments: value.a has an exponent with more than 100 digits"},
+		{name: "default output above limit", arguments: `1`, output: number(101),
+			want: "result does not match its schema: value.a has an exponent with more than 100 digits"},
+		{name: "raised limit", option: 150, arguments: number(150), output: number(150)},
+		{name: "above raised limit", option: 150, arguments: number(151), output: `1`,
+			want: "invalid arguments: value.a has an exponent with more than 150 digits"},
+		{name: "lower limit", option: 2, arguments: number(3), output: `1`,
+			want: "invalid arguments: value.a has an exponent with more than 2 digits"},
+		{name: "negative option", option: -1, arguments: number(101), output: `1`,
+			want: "invalid arguments: value.a has an exponent with more than 100 digits"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := New(log.NewTestLogger(t), Options{MaxNumberExponentDigits: tt.option})
+			schema := json.RawMessage(`{"type":"object","properties":{"a":{"type":"number"}}}`)
+			assert.NoError(t, s.AddRawTool(Tool{
+				Name:         "number",
+				InputSchema:  schema,
+				OutputSchema: schema,
+			}, func(_ context.Context, _ ToolRequest) (*ToolResult, error) {
+				return &ToolResult{StructuredContent: json.RawMessage(`{"a":` + tt.output + `}`)}, nil
+			}))
+
+			result := typedWireResult(t, s, "number", `{"a":`+tt.arguments+`}`)
+			assert.Equal(t, tt.want != "", result.IsError)
+			if tt.want != "" {
+				assert.Equal(t, tt.want, result.Content[0].Text)
+			}
+		})
+	}
 }

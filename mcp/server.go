@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/retroenv/retrogolib/app/log"
+	"github.com/retroenv/retrogolib/mcp/jsonschema"
 )
 
 // Method names implemented by the server.
@@ -26,9 +27,23 @@ const (
 	methodToolsList              = "tools/list"
 )
 
+// CacheScope is the cacheScope value of list and read results. It tells
+// which caches can keep a result, as Cache-Control does in HTTP.
+type CacheScope string
+
+// Cache scopes of the MCP schema.
+const (
+	// CacheScopePublic permits a shared cache to give a result to all users.
+	// Use it only for results without user-specific data.
+	CacheScopePublic CacheScope = "public"
+
+	// CacheScopePrivate permits a cache to give a result only in the same
+	// authorization context.
+	CacheScopePrivate CacheScope = "private"
+)
+
 // Wire and default values.
 const (
-	cacheScopePublic             = "public"
 	defaultMaxMessageSize        = 16 << 20 // 16 MiB
 	defaultMaxConcurrentRequests = 64
 	resultTypeComplete           = "complete"
@@ -52,6 +67,10 @@ type Options struct {
 	MaxConcurrentRequests int
 	// MaxMessageSize limits one JSON-RPC message in bytes. Zero means 16 MiB.
 	MaxMessageSize int
+	// MaxNumberExponentDigits limits the exponent digits of each number in tool
+	// arguments and in structured content that has an output schema.
+	// Values less than 1 use 100.
+	MaxNumberExponentDigits int
 
 	// CancelOnEOF cancels in-flight requests when the stdio input closes.
 	// The default waits for those requests to finish.
@@ -65,11 +84,17 @@ type Options struct {
 	StdioRequestsPerSecond int
 
 	// AllowedOrigins lists additional allowed Origin values for the HTTP transport.
-	// localhost and 127.0.0.1 on any port are always allowed.
+	// localhost, 127.0.0.1, and ::1 on any port are always allowed.
 	AllowedOrigins []string
 
 	// ListTTL is the ttlMs value attached to list and read results. Zero means one hour.
 	ListTTL time.Duration
+
+	// CacheScope is the cacheScope value attached to list and read results.
+	// The empty value means CacheScopePublic. Set CacheScopePrivate when a
+	// result can contain user-specific data. New replaces an unknown value
+	// with CacheScopePrivate.
+	CacheScope CacheScope
 }
 
 // Server holds the registered features and answers MCP requests.
@@ -93,12 +118,24 @@ func New(logger *log.Logger, opts Options) *Server {
 		opts.MaxMessageSize = defaultMaxMessageSize
 	}
 
+	if opts.MaxNumberExponentDigits <= 0 {
+		opts.MaxNumberExponentDigits = jsonschema.DefaultMaxExponentDigits
+	}
+
 	if opts.MaxConcurrentRequests <= 0 {
 		opts.MaxConcurrentRequests = defaultMaxConcurrentRequests
 	}
 
 	if opts.ListTTL <= 0 {
 		opts.ListTTL = defaultListTTL
+	}
+
+	switch opts.CacheScope {
+	case "":
+		opts.CacheScope = CacheScopePublic
+	case CacheScopePublic, CacheScopePrivate:
+	default:
+		opts.CacheScope = CacheScopePrivate
 	}
 
 	var serverInfo json.RawMessage
@@ -250,7 +287,7 @@ func (s *Server) discoverResult() *discoverResult {
 		Capabilities:      caps,
 		Instructions:      s.opts.Instructions,
 		TTLMs:             s.opts.ListTTL.Milliseconds(),
-		CacheScope:        cacheScopePublic,
+		CacheScope:        s.opts.CacheScope,
 		Meta:              s.serverInfo,
 	}
 }
@@ -269,7 +306,7 @@ type discoverResult struct {
 	Capabilities      capabilities    `json:"capabilities"`
 	Instructions      string          `json:"instructions,omitempty"`
 	TTLMs             int64           `json:"ttlMs"`
-	CacheScope        string          `json:"cacheScope"`
+	CacheScope        CacheScope      `json:"cacheScope"`
 	Meta              json.RawMessage `json:"_meta,omitempty"`
 }
 

@@ -82,3 +82,24 @@ func TestAddPromptDuplicate(t *testing.T) {
 	assert.NoError(t, s.AddPrompt(Prompt{Name: "p"}, promptHandler))
 	assert.ErrorIs(t, s.AddPrompt(Prompt{Name: "p"}, promptHandler), ErrDuplicatePrompt)
 }
+
+// TestPromptSharedResult checks that concurrent requests do not change a
+// result that the handler shares between calls. The race detector reports a
+// write to the shared result.
+func TestPromptSharedResult(t *testing.T) {
+	s := newTestServer(t)
+	shared := &PromptResult{}
+	assert.NoError(t, s.AddPrompt(Prompt{Name: "shared"}, func(_ context.Context, _ map[string]string) (*PromptResult, error) {
+		return shared, nil
+	}))
+
+	params := metaParams(`"name":"shared"`)
+	input := request(`1`, methodPromptsGet, params) + "\n" + request(`2`, methodPromptsGet, params) + "\n"
+	lines := runServe(t, s, input)
+
+	assert.Len(t, lines, 2)
+	for _, line := range lines {
+		assert.Contains(t, line, `"messages":[]`)
+	}
+	assert.Nil(t, shared.Messages)
+}

@@ -136,7 +136,7 @@ func (s *Server) resourceListResult() *resourceListResult {
 		ResultType: resultTypeComplete,
 		Resources:  resources,
 		TTLMs:      s.opts.ListTTL.Milliseconds(),
-		CacheScope: cacheScopePublic,
+		CacheScope: s.opts.CacheScope,
 		Meta:       s.serverInfo,
 	}
 }
@@ -155,7 +155,7 @@ func (s *Server) templateListResult() *templateListResult {
 		ResultType:        resultTypeComplete,
 		ResourceTemplates: templates,
 		TTLMs:             s.opts.ListTTL.Milliseconds(),
-		CacheScope:        cacheScopePublic,
+		CacheScope:        s.opts.CacheScope,
 		Meta:              s.serverInfo,
 	}
 }
@@ -166,16 +166,10 @@ func (s *Server) readResourceResult(ctx context.Context, params json.RawMessage)
 		URI string `json:"uri"`
 	}
 	if err := json.Unmarshal(params, &body); err != nil {
-		return nil, &Error{
-			Code:    CodeInvalidParams,
-			Message: "Invalid params",
-		}
+		return nil, invalidParamsError("Invalid params")
 	}
 	if body.URI == "" {
-		return nil, &Error{
-			Code:    CodeInvalidParams,
-			Message: "Invalid params: uri missing",
-		}
+		return nil, invalidParamsError("Invalid params: uri missing")
 	}
 
 	handler, ok := s.findResource(body.URI)
@@ -202,7 +196,7 @@ func (s *Server) readResourceResult(ctx context.Context, params json.RawMessage)
 		ResultType: resultTypeComplete,
 		Contents:   contents,
 		TTLMs:      s.opts.ListTTL.Milliseconds(),
-		CacheScope: cacheScopePublic,
+		CacheScope: s.opts.CacheScope,
 		Meta:       s.serverInfo,
 	}, nil
 }
@@ -243,7 +237,7 @@ type resourceListResult struct {
 	ResultType string          `json:"resultType"`
 	Resources  []Resource      `json:"resources"`
 	TTLMs      int64           `json:"ttlMs"`
-	CacheScope string          `json:"cacheScope"`
+	CacheScope CacheScope      `json:"cacheScope"`
 	Meta       json.RawMessage `json:"_meta,omitempty"`
 }
 
@@ -252,7 +246,7 @@ type templateListResult struct {
 	ResultType        string             `json:"resultType"`
 	ResourceTemplates []ResourceTemplate `json:"resourceTemplates"`
 	TTLMs             int64              `json:"ttlMs"`
-	CacheScope        string             `json:"cacheScope"`
+	CacheScope        CacheScope         `json:"cacheScope"`
 	Meta              json.RawMessage    `json:"_meta,omitempty"`
 }
 
@@ -261,7 +255,7 @@ type readResourceResult struct {
 	ResultType string             `json:"resultType"`
 	Contents   []ResourceContents `json:"contents"`
 	TTLMs      int64              `json:"ttlMs"`
-	CacheScope string             `json:"cacheScope"`
+	CacheScope CacheScope         `json:"cacheScope"`
 	Meta       json.RawMessage    `json:"_meta,omitempty"`
 }
 

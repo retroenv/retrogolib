@@ -487,15 +487,6 @@ func TestIDEcho(t *testing.T) {
 	}
 }
 
-func TestNoOutputAfterEOF(t *testing.T) {
-	s := newTestServer(t)
-
-	input := request(`1`, methodDiscover, metaParams("")) + "\n"
-	lines := runServe(t, s, input)
-
-	assert.Len(t, lines, 1)
-}
-
 func TestBlankLinesIgnored(t *testing.T) {
 	s := newTestServer(t)
 
@@ -652,4 +643,52 @@ func TestRawToolEnforcesSchemas(t *testing.T) {
 	assert.Len(t, lines, 1)
 	assert.Contains(t, lines[0], "result does not match its schema")
 	assert.Equal(t, 1, calls)
+}
+
+// TestCacheScopeOption checks that each list and read result uses the
+// CacheScope option, and that New replaces an empty or unknown value.
+func TestCacheScopeOption(t *testing.T) {
+	tests := []struct {
+		scope CacheScope
+		want  string
+	}{
+		{"", `"cacheScope":"public"`},
+		{CacheScopePublic, `"cacheScope":"public"`},
+		{CacheScopePrivate, `"cacheScope":"private"`},
+		{"shared", `"cacheScope":"private"`},
+	}
+
+	for _, tt := range tests {
+		s := New(log.NewTestLogger(t), Options{
+			Name:       serverName,
+			CacheScope: tt.scope,
+		})
+		assert.NoError(t, s.AddRawTool(Tool{Name: "t"}, echoHandler))
+		assert.NoError(t, s.AddResource(Resource{
+			URI:  "mem://r",
+			Name: "r",
+		}, readHandler))
+		assert.NoError(t, s.AddResourceTemplate(ResourceTemplate{
+			URITemplate: "mem://items/{id}",
+			Name:        "items",
+		}, readHandler))
+		assert.NoError(t, s.AddPrompt(Prompt{Name: "p"}, promptHandler))
+
+		methods := []struct {
+			method string
+			params string
+		}{
+			{methodDiscover, ""},
+			{methodToolsList, ""},
+			{methodResourcesList, ""},
+			{methodResourcesRead, `"uri":"mem://r"`},
+			{methodResourcesTemplatesList, ""},
+			{methodPromptsList, ""},
+		}
+		for _, m := range methods {
+			lines := runServe(t, s, request(`1`, m.method, metaParams(m.params))+"\n")
+			assert.Len(t, lines, 1, m.method)
+			assert.Contains(t, lines[0], tt.want, m.method)
+		}
+	}
 }

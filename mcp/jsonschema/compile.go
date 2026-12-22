@@ -8,6 +8,9 @@ import (
 	"github.com/retroenv/retrogolib/set"
 )
 
+// DefaultMaxExponentDigits is the exponent digit limit of a compiled schema.
+const DefaultMaxExponentDigits = 100
+
 const maxSchemaDepth = 64
 
 const (
@@ -38,10 +41,12 @@ var ErrInvalidSchema = errors.New("invalid schema")
 
 // Schema is an immutable validator. It is safe for concurrent use.
 type Schema struct {
-	root any
+	maxExponentDigits int
+	root              any
 }
 
 // Validate checks one complete JSON value against the schema.
+// It rejects a number that has more exponent digits than the schema permits.
 func (schema *Schema) Validate(raw json.RawMessage) error {
 	if schema == nil || schema.root == nil {
 		return fmt.Errorf("%w: schema has not been compiled", ErrInvalidSchema)
@@ -52,7 +57,29 @@ func (schema *Schema) Validate(raw json.RawMessage) error {
 		return fmt.Errorf("decoding JSON value: %w", err)
 	}
 
+	if err := checkExponents(value, schema.maxExponentDigits); err != nil {
+		return err
+	}
+
 	return validateSchemaValue(schema.root, value, "value")
+}
+
+// WithMaxExponentDigits returns a copy of the schema that permits at most the
+// given number of digits in the exponent of a number. Values less than 1 select
+// DefaultMaxExponentDigits. The result is nil for a nil schema.
+func (schema *Schema) WithMaxExponentDigits(digits int) *Schema {
+	if schema == nil {
+		return nil
+	}
+
+	if digits < 1 {
+		digits = DefaultMaxExponentDigits
+	}
+
+	limited := *schema
+	limited.maxExponentDigits = digits
+
+	return &limited
 }
 
 // Compile checks and copies a schema for validation.
@@ -67,7 +94,10 @@ func Compile(raw json.RawMessage) (*Schema, error) {
 		return nil, err
 	}
 
-	return &Schema{root: value}, nil
+	return &Schema{
+		maxExponentDigits: DefaultMaxExponentDigits,
+		root:              value,
+	}, nil
 }
 
 func checkSchemaNode(value any, path string, depth int) error {

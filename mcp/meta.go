@@ -58,22 +58,13 @@ func parseMeta(params json.RawMessage) (Meta, *Error) {
 		Meta json.RawMessage `json:"_meta"`
 	}
 	if len(params) == 0 {
-		return meta, &Error{
-			Code:    CodeInvalidParams,
-			Message: "Invalid params: _meta missing",
-		}
+		return meta, invalidParamsError("Invalid params: _meta missing")
 	}
 	if err := json.Unmarshal(params, &body); err != nil {
-		return meta, &Error{
-			Code:    CodeInvalidParams,
-			Message: "Invalid params",
-		}
+		return meta, invalidParamsError("Invalid params")
 	}
 	if len(body.Meta) == 0 {
-		return meta, &Error{
-			Code:    CodeInvalidParams,
-			Message: "Invalid params: _meta missing",
-		}
+		return meta, invalidParamsError("Invalid params: _meta missing")
 	}
 
 	return parseMetaFields(body.Meta)
@@ -83,10 +74,7 @@ func parseMeta(params json.RawMessage) (Meta, *Error) {
 func parseMetaFields(raw json.RawMessage) (Meta, *Error) {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &fields); err != nil {
-		return Meta{}, &Error{
-			Code:    CodeInvalidParams,
-			Message: "Invalid params: _meta malformed",
-		}
+		return Meta{}, invalidParamsError("Invalid params: _meta malformed")
 	}
 
 	version, rpcErr := parseProtocolVersion(fields)
@@ -118,17 +106,11 @@ func parseMetaFields(raw json.RawMessage) (Meta, *Error) {
 func parseProtocolVersion(fields map[string]json.RawMessage) (string, *Error) {
 	raw, ok := fields[metaKeyProtocolVersion]
 	if !ok {
-		return "", &Error{
-			Code:    CodeInvalidParams,
-			Message: "Invalid params: protocolVersion missing",
-		}
+		return "", invalidParamsError("Invalid params: protocolVersion missing")
 	}
 	var version string
 	if err := json.Unmarshal(raw, &version); err != nil || version == "" {
-		return "", &Error{
-			Code:    CodeInvalidParams,
-			Message: "Invalid params: protocolVersion malformed",
-		}
+		return "", invalidParamsError("Invalid params: protocolVersion malformed")
 	}
 	if version != ProtocolVersion {
 		return "", unsupportedVersionError(version)
@@ -139,17 +121,11 @@ func parseProtocolVersion(fields map[string]json.RawMessage) (string, *Error) {
 func parseClientCapabilities(fields map[string]json.RawMessage) (json.RawMessage, *Error) {
 	raw, ok := fields[metaKeyClientCapabilities]
 	if !ok {
-		return nil, &Error{
-			Code:    CodeInvalidParams,
-			Message: "Invalid params: clientCapabilities missing",
-		}
+		return nil, invalidParamsError("Invalid params: clientCapabilities missing")
 	}
 	var capabilities map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &capabilities); err != nil || capabilities == nil {
-		return nil, &Error{
-			Code:    CodeInvalidParams,
-			Message: "Invalid params: clientCapabilities malformed",
-		}
+		return nil, invalidParamsError("Invalid params: clientCapabilities malformed")
 	}
 	return raw, nil
 }
@@ -160,20 +136,11 @@ func parseClientInfo(fields map[string]json.RawMessage) (*Implementation, *Error
 		return nil, nil
 	}
 	var infoFields map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &infoFields); err != nil || infoFields == nil ||
+	var info Implementation
+	if json.Unmarshal(raw, &infoFields) != nil || json.Unmarshal(raw, &info) != nil ||
 		!jsonStringField(infoFields, "name") || !jsonStringField(infoFields, "version") {
 
-		return nil, &Error{
-			Code:    CodeInvalidParams,
-			Message: "Invalid params: clientInfo malformed",
-		}
-	}
-	var info Implementation
-	if err := json.Unmarshal(raw, &info); err != nil {
-		return nil, &Error{
-			Code:    CodeInvalidParams,
-			Message: "Invalid params: clientInfo malformed",
-		}
+		return nil, invalidParamsError("Invalid params: clientInfo malformed")
 	}
 	return &info, nil
 }
@@ -185,10 +152,7 @@ func parseLogLevel(fields map[string]json.RawMessage) (string, *Error) {
 	}
 	var level string
 	if err := json.Unmarshal(raw, &level); err != nil || !validLogLevel(level) {
-		return "", &Error{
-			Code:    CodeInvalidParams,
-			Message: "Invalid params: logLevel malformed",
-		}
+		return "", invalidParamsError("Invalid params: logLevel malformed")
 	}
 	return level, nil
 }

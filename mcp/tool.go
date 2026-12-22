@@ -104,7 +104,7 @@ func (s *Server) toolListResult() *toolListResult {
 		ResultType: resultTypeComplete,
 		Tools:      s.Tools(),
 		TTLMs:      s.opts.ListTTL.Milliseconds(),
-		CacheScope: cacheScopePublic,
+		CacheScope: s.opts.CacheScope,
 		Meta:       s.serverInfo,
 	}
 }
@@ -120,13 +120,13 @@ func (s *Server) addTool(t Tool, build func(*Schema) ToolHandler,
 	if err != nil {
 		return err
 	}
-	input, err := CompileSchema(t.InputSchema)
+	input, err := s.compileToolSchema(t.InputSchema)
 	if err != nil {
 		return fmt.Errorf("compiling input schema: %w", err)
 	}
 	var output *Schema
 	if len(t.OutputSchema) > 0 {
-		output, err = CompileSchema(t.OutputSchema)
+		output, err = s.compileToolSchema(t.OutputSchema)
 		if err != nil {
 			return fmt.Errorf("compiling output schema: %w", err)
 		}
@@ -157,6 +157,17 @@ func (s *Server) addTool(t Tool, build func(*Schema) ToolHandler,
 	return nil
 }
 
+// compileToolSchema compiles a schema and applies the number limit of the server.
+func (s *Server) compileToolSchema(raw json.RawMessage) (*Schema, error) {
+	schema, err := CompileSchema(raw)
+	if err != nil {
+		return nil, err
+	}
+	schema.validator = schema.validator.WithMaxExponentDigits(s.opts.MaxNumberExponentDigits)
+
+	return schema, nil
+}
+
 // callToolResult executes the named tool and builds its wire result.
 func (s *Server) callToolResult(ctx context.Context, body toolCallParams, meta Meta, conn *connection) (any, *Error) {
 	result, rpcErr := s.invokeTool(ctx, body.Name, ToolRequest{
@@ -184,17 +195,11 @@ func (s *Server) callToolResult(ctx context.Context, body toolCallParams, meta M
 
 func (s *Server) invokeTool(ctx context.Context, name string, req ToolRequest) (*ToolResult, *Error) {
 	if name == "" {
-		return nil, &Error{
-			Code:    CodeInvalidParams,
-			Message: "Invalid params: name missing",
-		}
+		return nil, invalidParamsError("Invalid params: name missing")
 	}
 	entry, ok := s.findTool(name)
 	if !ok {
-		return nil, &Error{
-			Code:    CodeInvalidParams,
-			Message: "Unknown tool: " + name,
-		}
+		return nil, invalidParamsError("Unknown tool: " + name)
 	}
 	if len(req.Arguments) == 0 {
 		req.Arguments = json.RawMessage(`{}`)
@@ -295,7 +300,7 @@ type toolListResult struct {
 	ResultType string          `json:"resultType"`
 	Tools      []Tool          `json:"tools"`
 	TTLMs      int64           `json:"ttlMs"`
-	CacheScope string          `json:"cacheScope"`
+	CacheScope CacheScope      `json:"cacheScope"`
 	Meta       json.RawMessage `json:"_meta,omitempty"`
 }
 
@@ -311,16 +316,10 @@ type toolCallResult struct {
 func parseToolCallParams(params json.RawMessage) (toolCallParams, *Error) {
 	var body toolCallParams
 	if err := json.Unmarshal(params, &body); err != nil {
-		return body, &Error{
-			Code:    CodeInvalidParams,
-			Message: "Invalid params",
-		}
+		return body, invalidParamsError("Invalid params")
 	}
 	if len(body.Arguments) > 0 && !bytes.HasPrefix(bytes.TrimSpace(body.Arguments), []byte{'{'}) {
-		return body, &Error{
-			Code:    CodeInvalidParams,
-			Message: "arguments must be an object",
-		}
+		return body, invalidParamsError("arguments must be an object")
 	}
 	return body, nil
 }

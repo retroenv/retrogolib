@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/retroenv/retrogolib/app/log"
@@ -176,16 +177,14 @@ func (s *Server) writeHTTPError(ctx context.Context, w http.ResponseWriter, stat
 }
 
 // originAllowed checks the Origin header against the configured allowlist.
-// Requests without an Origin header are allowed. localhost and 127.0.0.1 on
-// any port are always allowed.
+// Requests without an Origin header are allowed. localhost, 127.0.0.1, and ::1
+// on any port are always allowed.
 func (s *Server) originAllowed(origin string) bool {
 	if origin == "" {
 		return true
 	}
-	for _, allowed := range s.opts.AllowedOrigins {
-		if allowed == origin {
-			return true
-		}
+	if slices.Contains(s.opts.AllowedOrigins, origin) {
+		return true
 	}
 
 	u, err := url.Parse(origin)
@@ -265,10 +264,7 @@ func headerNameValue(msg message, toolName string) (string, bool, *Error) {
 	switch msg.Method {
 	case methodToolsCall:
 		if toolName == "" {
-			return "", false, &Error{
-				Code:    CodeInvalidParams,
-				Message: "Invalid params: name missing",
-			}
+			return "", false, invalidParamsError("Invalid params: name missing")
 		}
 		return toolName, true, nil
 
@@ -277,10 +273,7 @@ func headerNameValue(msg message, toolName string) (string, bool, *Error) {
 			Name string `json:"name"`
 		}
 		if err := json.Unmarshal(msg.Params, &body); err != nil || body.Name == "" {
-			return "", false, &Error{
-				Code:    CodeInvalidParams,
-				Message: "Invalid params: name missing",
-			}
+			return "", false, invalidParamsError("Invalid params: name missing")
 		}
 		return body.Name, true, nil
 
@@ -289,10 +282,7 @@ func headerNameValue(msg message, toolName string) (string, bool, *Error) {
 			URI string `json:"uri"`
 		}
 		if err := json.Unmarshal(msg.Params, &body); err != nil || body.URI == "" {
-			return "", false, &Error{
-				Code:    CodeInvalidParams,
-				Message: "Invalid params: uri missing",
-			}
+			return "", false, invalidParamsError("Invalid params: uri missing")
 		}
 		return body.URI, true, nil
 

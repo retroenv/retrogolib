@@ -74,7 +74,7 @@ func (s *Server) promptListResult() *promptListResult {
 		ResultType: resultTypeComplete,
 		Prompts:    prompts,
 		TTLMs:      s.opts.ListTTL.Milliseconds(),
-		CacheScope: cacheScopePublic,
+		CacheScope: s.opts.CacheScope,
 		Meta:       s.serverInfo,
 	}
 }
@@ -86,32 +86,20 @@ func (s *Server) getPromptResult(ctx context.Context, params json.RawMessage) (a
 		Arguments map[string]string `json:"arguments"`
 	}
 	if err := json.Unmarshal(params, &body); err != nil {
-		return nil, &Error{
-			Code:    CodeInvalidParams,
-			Message: "Invalid params",
-		}
+		return nil, invalidParamsError("Invalid params")
 	}
 	if body.Name == "" {
-		return nil, &Error{
-			Code:    CodeInvalidParams,
-			Message: "Invalid params: name missing",
-		}
+		return nil, invalidParamsError("Invalid params: name missing")
 	}
 
 	entry, ok := s.findPrompt(body.Name)
 	if !ok {
-		return nil, &Error{
-			Code:    CodeInvalidParams,
-			Message: "Unknown prompt: " + body.Name,
-		}
+		return nil, invalidParamsError("Unknown prompt: " + body.Name)
 	}
 
 	for _, arg := range entry.prompt.Arguments {
 		if _, ok := body.Arguments[arg.Name]; arg.Required && !ok {
-			return nil, &Error{
-				Code:    CodeInvalidParams,
-				Message: "Invalid params: missing required argument: " + arg.Name,
-			}
+			return nil, invalidParamsError("Invalid params: missing required argument: " + arg.Name)
 		}
 	}
 
@@ -127,14 +115,15 @@ func (s *Server) getPromptResult(ctx context.Context, params json.RawMessage) (a
 		result = &PromptResult{}
 	}
 
-	if result.Messages == nil {
-		result.Messages = []PromptMessage{}
+	messages := result.Messages
+	if messages == nil {
+		messages = []PromptMessage{}
 	}
 
 	return &promptGetResult{
 		ResultType:  resultTypeComplete,
 		Description: result.Description,
-		Messages:    result.Messages,
+		Messages:    messages,
 		Meta:        s.serverInfo,
 	}, nil
 }
@@ -163,7 +152,7 @@ type promptListResult struct {
 	ResultType string          `json:"resultType"`
 	Prompts    []Prompt        `json:"prompts"`
 	TTLMs      int64           `json:"ttlMs"`
-	CacheScope string          `json:"cacheScope"`
+	CacheScope CacheScope      `json:"cacheScope"`
 	Meta       json.RawMessage `json:"_meta,omitempty"`
 }
 

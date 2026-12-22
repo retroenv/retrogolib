@@ -1,6 +1,10 @@
 package mcp
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/retroenv/retrogolib/mcp/jsonschema"
+)
 
 // Sentinel errors returned by registration and transport functions.
 var (
@@ -11,6 +15,10 @@ var (
 	ErrMessageTooLarge    = errors.New("message too large")
 	ErrUnsupportedVersion = errors.New("unsupported protocol version")
 )
+
+// ErrInvalidSchema identifies a tool schema that the server cannot use.
+// It is the same value as jsonschema.ErrInvalidSchema.
+var ErrInvalidSchema = jsonschema.ErrInvalidSchema
 
 // ErrResourceNotFound is the error that a ResourceHandler returns when no
 // resource exists for the URI. The server then sends the protocol error for a
@@ -48,4 +56,12 @@ func (e *Error) Unwrap() error {
 		return ErrUnsupportedVersion
 	}
 	return nil
+}
+
+// invalidParamsError builds an InvalidParams protocol error.
+func invalidParamsError(message string) *Error {
+	return &Error{
+		Code:    CodeInvalidParams,
+		Message: message,
+	}
 }

@@ -48,7 +48,6 @@ type Client struct {
 	writeMu   sync.Mutex
 	pendingMu sync.Mutex
 	pending   map[string]chan response
-	closeOnce sync.Once
 }
 
 // New connects a client to the server over an in-process pipe.
@@ -77,11 +76,9 @@ func New(ctx context.Context, server *mcp.Server) *Client {
 
 // Close shuts down the client and waits for the server to stop.
 func (c *Client) Close() {
-	c.closeOnce.Do(func() {
-		c.cancel()
-		_ = c.stdin.Close()
-		<-c.done
-	})
+	c.cancel()
+	_ = c.stdin.Close()
+	<-c.done
 }
 
 // Discover calls server/discover.
@@ -197,13 +194,14 @@ func (c *Client) GetPrompt(ctx context.Context, name string, args map[string]str
 }
 
 // request sends a request and waits for its response.
-func (c *Client) request(ctx context.Context, method string, params any) (json.RawMessage, error) {
+func (c *Client) request(ctx context.Context, method string, params map[string]any) (json.RawMessage, error) {
 	id := strconv.FormatInt(c.nextID.Add(1), 10)
 
-	paramsRaw, err := json.Marshal(params)
-	if err != nil {
-		return nil, fmt.Errorf("encoding params: %w", err)
+	if params == nil {
+		params = map[string]any{}
 	}
+
+	params["_meta"] = meta
 
 	ch := make(chan response, 1)
 	c.pendingMu.Lock()
@@ -219,7 +217,7 @@ func (c *Client) request(ctx context.Context, method string, params any) (json.R
 		"jsonrpc": "2.0",
 		"id":      json.Number(id),
 		"method":  method,
-		"params":  withMeta(paramsRaw),
+		"params":  params,
 	}
 	if err := c.send(envelope); err != nil {
 		return nil, err
@@ -303,17 +301,3 @@ var meta = func() json.RawMessage {
 	}
 	return data
 }()
-
-// withMeta injects the required protocol metadata into request params.
-func withMeta(params json.RawMessage) json.RawMessage {
-	merged := map[string]json.RawMessage{}
-	if len(params) > 0 && string(params) != "null" {
-		_ = json.Unmarshal(params, &merged)
-	}
-
-	merged["_meta"] = meta
-
-	data, _ := json.Marshal(merged)
-
-	return data
-}

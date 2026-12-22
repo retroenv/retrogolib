@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -303,9 +304,7 @@ func TestHTTPParamHeaders(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			headers := httpHeaders(methodToolsCall, "query")
-			for key, value := range tt.headers {
-				headers[key] = value
-			}
+			maps.Copy(headers, tt.headers)
 
 			body := request(`1`, methodToolsCall, metaParams(`"name":"query","arguments":`+tt.arguments))
 			resp := post(t, ts, body, headers)
@@ -429,4 +428,44 @@ func TestStrictToolArguments(t *testing.T) {
 	body := request("1", methodToolsCall, metaParams(`"name":"echo","arguments":{}`))
 	resp := post(t, ts, body, httpHeaders(methodToolsCall, "echo"))
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
+}
+
+func TestParamHeaderCaseAlias(t *testing.T) {
+	tool := Tool{
+		Name: "t",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{
+			"region":{"type":"string","x-mcp-header":"Region"},"id":{"type":"integer","x-mcp-header":"Id"},
+			"ID":{"type":"string"}}}`),
+	}
+	headers, err := prepareToolSchemas(&tool)
+	assert.NoError(t, err)
+
+	header := http.Header{}
+	header.Set(headerParamPrefix+"Region", "us")
+
+	for _, arguments := range []string{`{"Region":"eu"}`, `{"region":"us","Region":"eu"}`} {
+		rpcErr := validateParamHeaders(header, headers, json.RawMessage(arguments))
+		assert.NotNil(t, rpcErr, arguments)
+		assert.Equal(t, CodeHeaderMismatch, rpcErr.Code)
+	}
+
+	// A declared property can differ from another one only in case.
+	assert.Nil(t, validateParamHeaders(header, headers, json.RawMessage(`{"region":"us","ID":"x"}`)))
+}
+
+func TestParamHeaderLargeInteger(t *testing.T) {
+	assert.True(t, headerValueMatches("9007199254740993", json.Number("9007199254740993")))
+	assert.False(t, headerValueMatches("9007199254740993", json.Number("9007199254740992")))
+	assert.True(t, headerValueMatches("42.0", json.Number("42")))
+
+	// The values are larger than the int64 range.
+	assert.True(t, headerValueMatches("18446744073709551615", json.Number("18446744073709551615")))
+	assert.False(t, headerValueMatches("18446744073709551614", json.Number("18446744073709551615")))
+	assert.True(t, headerValueMatches("+042", json.Number("42")))
+	assert.True(t, headerValueMatches("-0", json.Number("0")))
+	assert.False(t, headerValueMatches("-42", json.Number("42")))
+	assert.False(t, headerValueMatches("--42", json.Number("42")))
+	// One value is not in integer notation.
+	assert.False(t, headerValueMatches("9007199254740992.0", json.Number("9007199254740993")))
+	assert.True(t, headerValueMatches("9007199254740991.0", json.Number("9007199254740991")))
 }

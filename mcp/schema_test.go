@@ -2,7 +2,11 @@ package mcp
 
 import (
 	"encoding/json"
+	"fmt"
+	"maps"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/retroenv/retrogolib/assert"
@@ -133,12 +137,12 @@ func TestSchemaRecursiveType(t *testing.T) {
 		Next *node `json:"next"`
 	}
 
-	_, err := SchemaFor(reflect.TypeOf(node{}))
+	_, err := SchemaFor(reflect.TypeFor[node]())
 	assert.ErrorIs(t, err, jsonschema.ErrInvalidSchema)
 }
 
 func TestSchemaNonStructInput(t *testing.T) {
-	_, err := SchemaFor(reflect.TypeOf(42))
+	_, err := SchemaFor(reflect.TypeFor[int]())
 	assert.ErrorIs(t, err, jsonschema.ErrInvalidSchema)
 }
 
@@ -147,7 +151,7 @@ func TestSchemaMapWithNonStringKey(t *testing.T) {
 		Lookup map[int]string `json:"lookup"`
 	}
 
-	_, err := SchemaFor(reflect.TypeOf(withMap{}))
+	_, err := SchemaFor(reflect.TypeFor[withMap]())
 	assert.ErrorIs(t, err, jsonschema.ErrInvalidSchema)
 }
 
@@ -362,4 +366,125 @@ func TestSchemaRejectsQuotedNumericBounds(t *testing.T) {
 		_, err := SchemaFor(typ)
 		assert.ErrorIs(t, err, jsonschema.ErrInvalidSchema)
 	}
+}
+
+// TestSchemaEmbeddedFieldsAgreeWithJSON checks that the schema properties are
+// the field names that encoding/json uses. json.Unmarshal with
+// DisallowUnknownFields accepts each property and rejects the other names.
+func TestSchemaEmbeddedFieldsAgreeWithJSON(t *testing.T) {
+	type Base struct {
+		Value string `json:"value"`
+	}
+	type Shadow struct {
+		Base
+		Value int `json:"value"`
+	}
+	type Untagged struct{ Value int }
+	type AnotherUntagged struct{ Value int }
+	type Conflict struct {
+		Untagged
+		AnotherUntagged
+		Other int
+	}
+	type Tagged struct {
+		Different string `json:"Value"`
+	}
+	type TaggedWins struct {
+		Untagged
+		Tagged
+	}
+	type Deep struct{ Base }
+	type ShallowWins struct {
+		Deep
+		AnotherUntagged
+	}
+
+	tests := []struct {
+		name       string
+		value      any
+		properties []string
+		rejected   []string
+	}{
+		{"outer field", Shadow{}, []string{"value"}, nil},
+		{"same depth conflict", Conflict{}, []string{"Other"}, []string{"Value"}},
+		{"tag wins", TaggedWins{}, []string{"Value"}, nil},
+		{"shallow wins", ShallowWins{}, []string{"Value", "value"}, nil},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			checkSchemaAgreesWithJSON(t, tt.value, tt.properties, tt.rejected)
+		})
+	}
+}
+
+func TestSchemaForOuterFieldHidesEmbedded(t *testing.T) {
+	type input struct {
+		hiddenFields
+
+		Name int `json:"name"`
+	}
+
+	schema, err := SchemaFor(reflect.TypeFor[input]())
+	assert.NoError(t, err)
+	assert.Equal(t, `{"additionalProperties":false,"properties":{"name":{"type":"integer"}},"required":["name"],"type":"object"}`,
+		string(schema))
+}
+
+func TestSchemaForRecursiveContainers(t *testing.T) {
+	_, err := SchemaFor(reflect.TypeFor[struct{ V recursiveList }]())
+	assert.ErrorIs(t, err, ErrInvalidSchema)
+
+	_, err = SchemaFor(reflect.TypeFor[struct{ V recursiveMap }]())
+	assert.ErrorIs(t, err, ErrInvalidSchema)
+}
+
+// checkSchemaAgreesWithJSON checks that the schema properties of the type of
+// value are the names that json.Marshal writes and that json.Unmarshal
+// accepts, and that json.Unmarshal rejects the rejected names.
+func checkSchemaAgreesWithJSON(t *testing.T, value any, properties, rejected []string) {
+	t.Helper()
+
+	raw, err := SchemaFor(reflect.TypeOf(value))
+	assert.NoError(t, err)
+
+	var schema struct {
+		Properties map[string]any `json:"properties"`
+	}
+	assert.NoError(t, json.Unmarshal(raw, &schema))
+	assert.Equal(t, properties, slices.Sorted(maps.Keys(schema.Properties)))
+
+	encoded, err := json.Marshal(value)
+	assert.NoError(t, err)
+	var fields map[string]any
+	assert.NoError(t, json.Unmarshal(encoded, &fields))
+	assert.Equal(t, properties, slices.Sorted(maps.Keys(fields)))
+
+	for _, name := range properties {
+		assert.NoError(t, decodeStrict(name, value), name)
+	}
+	for _, name := range rejected {
+		assert.Error(t, decodeStrict(name, value), name)
+	}
+}
+
+type hiddenFields struct {
+	Name string `json:"name"`
+}
+
+type recursiveList []recursiveList
+
+type recursiveMap map[string]recursiveMap
+
+// decodeStrict decodes an object with one null property into a new value of
+// the type of value. It returns an error for a name that the type does not use.
+func decodeStrict(name string, value any) error {
+	target := reflect.New(reflect.TypeOf(value)).Interface()
+	decoder := json.NewDecoder(strings.NewReader(`{"` + name + `":null}`))
+	decoder.DisallowUnknownFields()
+
+	if err := decoder.Decode(target); err != nil {
+		return fmt.Errorf("decoding %q: %w", name, err)
+	}
+	return nil
 }

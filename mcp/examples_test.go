@@ -11,7 +11,7 @@ import (
 	"github.com/retroenv/retrogolib/mcp"
 )
 
-// ExampleAddTool registers a typed tool and answers one tools/call request
+// ExampleAddTypedTool registers a typed tool and answers one tools/call request
 // over the stdio transport.
 func ExampleAddTypedTool() {
 	srv := mcp.New(log.NewNop(), mcp.Options{
