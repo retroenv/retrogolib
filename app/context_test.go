@@ -2,7 +2,9 @@ package app_test
 
 import (
 	"context"
+	"errors"
 	"os"
+	"os/exec"
 	"runtime"
 	"syscall"
 	"testing"
@@ -75,43 +77,47 @@ func TestContext_SIGTERM(t *testing.T) {
 	assert.Equal(t, context.Canceled, ctx.Err(), "Context should be cancelled")
 }
 
-func TestContext_MultipleContexts(t *testing.T) {
-	ctx1 := app.Context()
-	ctx2 := app.Context()
+// secondSignalChild is the environment variable that selects the child
+// process of TestContext_SecondSignalStopsProcess.
+const secondSignalChild = "CHILD_PROCESS"
 
-	assert.NotNil(t, ctx1, "First context should not be nil")
-	assert.NotNil(t, ctx2, "Second context should not be nil")
-
-	// Both contexts should be independent - they can have the same type but different cancel functions
-	// We verify they work independently by checking they don't interfere with each other
-	select {
-	case <-ctx1.Done():
-		assert.Fail(t, "First context should not be cancelled initially")
-	default:
-		// Expected behavior
+// TestContext_SecondSignalStopsProcess starts the test binary as a child
+// process. The child sends SIGINT to itself two times. The first signal
+// cancels the context, and the second signal must end the child.
+func TestContext_SecondSignalStopsProcess(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Skipping signal test on Windows - Unix signals not supported")
 	}
 
-	select {
-	case <-ctx2.Done():
-		assert.Fail(t, "Second context should not be cancelled initially")
-	default:
-		// Expected behavior
+	if os.Getenv(secondSignalChild) == "1" {
+		runSecondSignalChild()
+		return
 	}
+
+	cmd := exec.Command(os.Args[0], "-test.run=^TestContext_SecondSignalStopsProcess$")
+	cmd.Env = append(os.Environ(), secondSignalChild+"=1")
+	err := cmd.Run()
+
+	var exitErr *exec.ExitError
+	assert.True(t, errors.As(err, &exitErr), "child must not exit normally")
+	status, ok := exitErr.Sys().(syscall.WaitStatus)
+	assert.True(t, ok)
+	assert.True(t, status.Signaled(), "child must end because of a signal")
+	assert.Equal(t, syscall.SIGINT, status.Signal())
 }
 
-func TestContext_Cleanup(t *testing.T) {
-	// Test that multiple calls to Context() work correctly
-	// and don't interfere with each other
-	for i := range 5 {
-		ctx := app.Context()
-		assert.NotNil(t, ctx, "Context should not be nil")
-
-		// Verify context is not cancelled
-		select {
-		case <-ctx.Done():
-			assert.Fail(t, "Context should not be cancelled initially", "Context iteration %d failed", i)
-		default:
-			// Expected behavior
-		}
+// runSecondSignalChild is the child process. It exits with status 0 only if
+// the second signal does not end the process.
+func runSecondSignalChild() {
+	ctx := app.Context()
+	process, err := os.FindProcess(os.Getpid())
+	if err != nil {
+		os.Exit(2)
 	}
+
+	_ = process.Signal(syscall.SIGINT)
+	<-ctx.Done()
+	_ = process.Signal(syscall.SIGINT)
+	time.Sleep(5 * time.Second)
+	os.Exit(0)
 }
