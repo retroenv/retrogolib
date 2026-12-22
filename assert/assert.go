@@ -1,7 +1,7 @@
-// Package assert contains test assertion helpers.
 package assert
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math"
@@ -471,9 +471,9 @@ func equal(expected, actual any) bool {
 
 	expectedValue := reflect.ValueOf(expected)
 	actualValue := reflect.ValueOf(actual)
-	if isNumericKind(expectedValue.Kind()) && isNumericKind(actualValue.Kind()) {
-		cmp, ok := compareNumeric(expectedValue, actualValue)
-		return ok && cmp == 0
+	if isNumeric(expectedValue) && isNumeric(actualValue) {
+		order, ok := compareNumeric(expectedValue, actualValue)
+		return ok && order == 0
 	}
 
 	return convertedEqual(expectedValue, actualValue)
@@ -485,7 +485,7 @@ func equal(expected, actual any) bool {
 // Thus this function does not use it.
 func convertedEqual(expected, actual reflect.Value) bool {
 	actualType := actual.Type()
-	if isIntegerKind(expected.Kind()) && actualType.Kind() == reflect.String {
+	if (expected.CanInt() || expected.CanUint()) && actualType.Kind() == reflect.String {
 		return false
 	}
 	if !expected.CanConvert(actualType) {
@@ -579,99 +579,40 @@ func isLess(first, second any) bool {
 	sv := reflect.ValueOf(second)
 
 	// Handle numeric comparisons across different types
-	if isNumericKind(fv.Kind()) && isNumericKind(sv.Kind()) {
-		cmp, ok := compareNumeric(fv, sv)
-		return ok && cmp < 0
+	if isNumeric(fv) && isNumeric(sv) {
+		order, ok := compareNumeric(fv, sv)
+		return ok && order < 0
 	}
 
-	// Type compatibility check for non-numeric types
-	if fv.Kind() != sv.Kind() {
-		return false
-	}
-
-	switch fv.Kind() {
-	case reflect.String:
-		return fv.String() < sv.String()
-	default:
-		return false
-	}
+	return fv.Kind() == reflect.String && sv.Kind() == reflect.String && fv.String() < sv.String()
 }
 
-// isNumericKind returns true if the kind is a numeric type.
-func isNumericKind(k reflect.Kind) bool {
-	switch k {
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
-		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
-		reflect.Float32, reflect.Float64:
-		return true
-	default:
-		return false
-	}
+// isNumeric reports whether the value has an integer or a float kind. It
+// excludes uintptr, because a uintptr is an address.
+func isNumeric(v reflect.Value) bool {
+	return v.CanInt() || v.CanFloat() || v.CanUint() && v.Kind() != reflect.Uintptr
 }
 
-// compareFloat64 compares two float64 values.
-func compareFloat64(f, s float64) int {
-	if f < s {
-		return -1
-	} else if f > s {
-		return 1
-	}
-
-	return 0
-}
-
-// compareInt64 compares two int64 values.
-func compareInt64(f, s int64) int {
-	if f < s {
-		return -1
-	} else if f > s {
-		return 1
-	}
-
-	return 0
-}
-
-// compareUint64 compares two uint64 values.
-func compareUint64(f, s uint64) int {
-	if f < s {
-		return -1
-	} else if f > s {
-		return 1
-	}
-
-	return 0
-}
-
-// compareMixedSignedUnsigned compares a signed int64 with an unsigned uint64.
-func compareMixedSignedUnsigned(signed int64, unsigned uint64) int {
+// compareSignedUnsigned compares a signed integer with an unsigned integer.
+func compareSignedUnsigned(signed int64, unsigned uint64) int {
 	if signed < 0 {
-		return -1 // negative is always less than unsigned
+		return -1
 	}
-	// signed >= 0, safe to compare as uint64
-	return compareUint64(uint64(signed), unsigned)
-}
-
-// compareMixedUnsignedSigned compares an unsigned uint64 with a signed int64.
-func compareMixedUnsignedSigned(unsigned uint64, signed int64) int {
-	if signed < 0 {
-		return 1 // unsigned is always greater than negative
-	}
-	// signed >= 0, safe to compare as uint64
-	return compareUint64(unsigned, uint64(signed))
+	return cmp.Compare(uint64(signed), unsigned)
 }
 
 // toBigFloat converts a numeric reflect.Value to a big.Float without loss of
 // data. It returns false for NaN, because NaN has no order.
 func toBigFloat(v reflect.Value) (*big.Float, bool) {
 	switch {
-	case isFloatKind(v.Kind()):
+	case v.CanFloat():
 		f := v.Float()
 		if math.IsNaN(f) {
 			return nil, false
 		}
 		return new(big.Float).SetFloat64(f), true
 
-	case isSignedKind(v.Kind()):
+	case v.CanInt():
 		return new(big.Float).SetInt64(v.Int()), true
 
 	default:
@@ -682,75 +623,36 @@ func toBigFloat(v reflect.Value) (*big.Float, bool) {
 // compareNumeric compares two numeric values exactly and returns -1, 0, or 1.
 // It compares signed, unsigned, and float types with each other. It returns
 // false when a value is NaN.
-func compareNumeric(fv, sv reflect.Value) (int, bool) {
-	fk := fv.Kind()
-	sk := sv.Kind()
-	fSigned := isSignedKind(fk)
-	sSigned := isSignedKind(sk)
-	fFloat := isFloatKind(fk)
-	sFloat := isFloatKind(sk)
+func compareNumeric(first, second reflect.Value) (int, bool) {
+	switch {
+	case first.CanFloat() && second.CanFloat():
+		// A float64 holds each float32 value exactly.
+		f := first.Float()
+		s := second.Float()
+		return cmp.Compare(f, s), !math.IsNaN(f) && !math.IsNaN(s)
 
-	// A float64 holds each float32 value exactly.
-	if fFloat && sFloat {
-		f := fv.Float()
-		s := sv.Float()
-		if math.IsNaN(f) || math.IsNaN(s) {
-			return 0, false
-		}
-		return compareFloat64(f, s), true
-	}
-
-	// A float64 does not hold all 64-bit integers. Thus compare an integer
-	// with a float as big.Float values.
-	if fFloat || sFloat {
-		f, fOK := toBigFloat(fv)
-		s, sOK := toBigFloat(sv)
+	case first.CanFloat() || second.CanFloat():
+		// A float64 does not hold all 64-bit integers. Thus compare an integer
+		// with a float as big.Float values.
+		f, fOK := toBigFloat(first)
+		s, sOK := toBigFloat(second)
 		if !fOK || !sOK {
 			return 0, false
 		}
 		return f.Cmp(s), true
-	}
 
-	// Both are integers (signed or unsigned)
-	if fSigned && sSigned {
-		return compareInt64(fv.Int(), sv.Int()), true
-	}
+	case first.CanInt() && second.CanInt():
+		return cmp.Compare(first.Int(), second.Int()), true
 
-	if !fSigned && !sSigned {
-		return compareUint64(fv.Uint(), sv.Uint()), true
-	}
+	case first.CanInt():
+		return compareSignedUnsigned(first.Int(), second.Uint()), true
 
-	// Mixed signed/unsigned - need careful handling
-	if fSigned {
-		return compareMixedSignedUnsigned(fv.Int(), sv.Uint()), true
-	}
-	return compareMixedUnsignedSigned(fv.Uint(), sv.Int()), true
-}
+	case second.CanInt():
+		return -compareSignedUnsigned(second.Int(), first.Uint()), true
 
-// isSignedKind returns true if the kind is a signed integer type.
-func isSignedKind(k reflect.Kind) bool {
-	switch k {
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return true
 	default:
-		return false
+		return cmp.Compare(first.Uint(), second.Uint()), true
 	}
-}
-
-// isIntegerKind returns true if the kind is a signed or unsigned integer type.
-func isIntegerKind(k reflect.Kind) bool {
-	switch k {
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
-		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-		return true
-	default:
-		return false
-	}
-}
-
-// isFloatKind returns true if the kind is a floating point type.
-func isFloatKind(k reflect.Kind) bool {
-	return k == reflect.Float32 || k == reflect.Float64
 }
 
 // errorAsTargetProblem returns why errors.As cannot use the target, or an

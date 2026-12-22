@@ -58,6 +58,7 @@ Error Handling:
   - NoError: Asserts error is nil
   - Error: Asserts error is not nil
   - ErrorIs: Asserts error matches expected error using errors.Is
+  - ErrorAs: Asserts error matches the target type using errors.As
   - ErrorContains: Asserts error message contains substring
 
 Panic Assertions:
@@ -66,6 +67,7 @@ Panic Assertions:
 
 Type Assertions:
   - Implements: Asserts object implements interface
+  - IsType: Asserts object has the same type as the expected type
 
 # Custom Testing Interface
 
