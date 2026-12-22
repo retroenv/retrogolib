@@ -2,6 +2,7 @@ package set
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 )
 
@@ -51,9 +52,7 @@ func (s Set[T]) IsEmpty() bool {
 
 // Clear removes all elements from the set.
 func (s Set[T]) Clear() {
-	for k := range s {
-		delete(s, k)
-	}
+	clear(s)
 }
 
 // ToSlice returns all elements as a slice.
@@ -66,42 +65,26 @@ func (s Set[T]) ToSlice() []T {
 	return result
 }
 
-// Copy creates a deep copy of the set.
+// Copy creates a copy of the set. It does not copy the data that pointer
+// elements refer to.
 func (s Set[T]) Copy() Set[T] {
 	result := make(Set[T], len(s))
-	for element := range s {
-		result[element] = struct{}{}
-	}
+	maps.Copy(result, s)
 
 	return result
 }
 
 // Equal checks if two sets are equal (contain the same elements).
 func (s Set[T]) Equal(other Set[T]) bool {
-	if len(s) != len(other) {
-		return false
-	}
-
-	for element := range s {
-		if !other.Contains(element) {
-			return false
-		}
-	}
-
-	return true
+	return maps.Equal(s, other)
 }
 
 // Union returns a new set containing all elements from both sets.
 func (s Set[T]) Union(other Set[T]) Set[T] {
 	result := make(Set[T], len(s)+len(other))
 
-	for element := range s {
-		result[element] = struct{}{}
-	}
-
-	for element := range other {
-		result[element] = struct{}{}
-	}
+	maps.Copy(result, s)
+	maps.Copy(result, other)
 
 	return result
 }

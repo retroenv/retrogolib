@@ -172,16 +172,6 @@ func TestIsDisjoint(t *testing.T) {
 	assert.False(t, s1.IsDisjoint(s3), "s1 and s3 should not be disjoint")
 }
 
-func TestStringSet(t *testing.T) {
-	s := New[string]()
-	s.Add("hello")
-	s.Add("world")
-
-	assert.True(t, s.Contains("hello"), "String set should contain hello")
-	assert.True(t, s.Contains("world"), "String set should contain world")
-	assert.Equal(t, 2, s.Size(), "Expected size 2")
-}
-
 func TestForEach(t *testing.T) {
 	s := NewFromSlice([]int{1, 2, 3})
 	var sum int

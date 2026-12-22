@@ -19,7 +19,7 @@ func NewBitSet() BitSet {
 }
 
 // NewBitSetFromSlice creates a BitSet from a slice of integers.
-// Values >= 64 will cause a panic.
+// Panics if a value is < 0 or >= 64.
 func NewBitSetFromSlice(values []int) BitSet {
 	var b BitSet
 	for _, v := range values {
