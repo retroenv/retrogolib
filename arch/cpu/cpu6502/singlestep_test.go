@@ -147,7 +147,9 @@ func ssVariantForDir(dir string) CPUVariant {
 	}
 }
 
-// runSingleStepFile executes all test cases from a single JSON file.
+// runSingleStepFile executes all test cases from a single JSON file. The NMOS
+// variants run with and without a cycle hook, because each mode has its own
+// execution path.
 func runSingleStepFile(t *testing.T, path string, variant CPUVariant) {
 	t.Helper()
 
@@ -161,9 +163,21 @@ func runSingleStepFile(t *testing.T, path string, variant CPUVariant) {
 	err = json.Unmarshal(data, &testCases)
 	assert.NoError(t, err)
 
+	runSingleStepCases(t, testCases, variant, false)
+	if variant < Variant65C02 {
+		t.Run("cycle-hook", func(t *testing.T) {
+			runSingleStepCases(t, testCases, variant, true)
+		})
+	}
+}
+
+// runSingleStepCases executes the test cases and stops after ssMaxFailures failures.
+func runSingleStepCases(t *testing.T, testCases []ss6502TestCase, variant CPUVariant, cycleHook bool) {
+	t.Helper()
+
 	failures := 0
 	for _, tc := range testCases {
-		if !runSingleStepCase(t, tc, variant) {
+		if !runSingleStepCase(t, tc, variant, cycleHook) {
 			failures++
 			if failures >= ssMaxFailures {
 				t.Logf("Stopping after %d failures", failures)
@@ -174,7 +188,8 @@ func runSingleStepFile(t *testing.T, path string, variant CPUVariant) {
 }
 
 // runSingleStepCase executes a single test case and returns true if it passed.
-func runSingleStepCase(t *testing.T, tc ss6502TestCase, variant CPUVariant) bool {
+// With cycleHook, it also compares each bus cycle.
+func runSingleStepCase(t *testing.T, tc ss6502TestCase, variant CPUVariant, cycleHook bool) bool {
 	t.Helper()
 
 	mem := &ssSparseMemory{data: make(map[uint16]uint8, len(tc.Initial.RAM)+2)}
@@ -195,7 +210,7 @@ func runSingleStepCase(t *testing.T, tc ss6502TestCase, variant CPUVariant) bool
 
 	cycles := &ssCycleRecorder{memory: mem}
 	options := []Option{WithVariant(variant)}
-	if variant < Variant65C02 {
+	if cycleHook {
 		options = append(options, WithCycleHook(cycles.clock))
 	}
 	cpu := newTestCPU(t, memory, options...)
@@ -214,10 +229,10 @@ func runSingleStepCase(t *testing.T, tc ss6502TestCase, variant CPUVariant) bool
 	for cpu.jammed && len(cycles.accesses) < len(tc.Cycles) {
 		assert.NoError(t, cpu.Step())
 	}
-	if variant < Variant65C02 {
+	if cycleHook {
 		assert.Equal(t, tc.Cycles, cycles.accesses, tc.Name)
 	}
-	if ssCyclesComparable(mem.data[tc.Initial.PC], variant) {
+	if ssCyclesComparable(mem.data[tc.Initial.PC], variant, cycleHook) {
 		assert.Equal(t, uint64(initialCycles+len(tc.Cycles)), cpu.Cycles(), tc.Name)
 	}
 
@@ -228,10 +243,12 @@ func runSingleStepCase(t *testing.T, tc ss6502TestCase, variant CPUVariant) bool
 // For 65C02 opcode 0x5c the table uses the 8 cycles of the W65C02S datasheet.
 // Variant65C02 shares one table for WDC and Rockwell, so the 2 cycles that the
 // Rockwell corpus records for opcode 0xcb do not apply to it.
-func ssCyclesComparable(opcode uint8, variant CPUVariant) bool {
+// The corpus records a finite halt interval for KIL. Without a cycle hook, the
+// CPU does not halt, so that interval does not apply.
+func ssCyclesComparable(opcode uint8, variant CPUVariant, cycleHook bool) bool {
 	switch {
 	case variant < Variant65C02:
-		return true
+		return cycleHook || Opcodes[opcode].Instruction != KilInst
 	case opcode == 0x5c:
 		return false
 	default:
