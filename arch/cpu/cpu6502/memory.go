@@ -51,7 +51,7 @@ func (m *Memory) ReadWord(address uint16) uint16 {
 // without incrementing the high byte.
 func (m *Memory) ReadWordBug(address uint16) uint16 {
 	low := uint16(m.Read(address))
-	offset := (address & 0xFF00) | uint16(byte(address)+1)
+	offset := NextInPage(address)
 	high := uint16(m.Read(offset))
 	w := (high << 8) | low
 
@@ -191,7 +191,7 @@ func (m *Memory) ReadMemoryZeroPage(address ZeroPage, register any) (byte, error
 		return 0, fmt.Errorf("%w: zero page read register type %T", ErrInvalidParameterType, register)
 	}
 
-	addr := uint16(byte(address) + offset)
+	addr := zeroPageOffset(byte(address), offset)
 
 	return m.readAbsoluteOffset(addr, 0)
 }
@@ -310,7 +310,7 @@ func (m *Memory) writeMemoryZeroPage(address ZeroPage, value byte, register any)
 		return fmt.Errorf("%w: zero page write register type %T", ErrInvalidParameterType, register)
 	}
 
-	addr := uint16(byte(address) + offset)
+	addr := zeroPageOffset(byte(address), offset)
 
 	return m.writeMemoryAbsoluteOffset(addr, value, 0)
 }

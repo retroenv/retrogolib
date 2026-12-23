@@ -129,12 +129,13 @@ func (c *CPU) impliedCycles(opcode Opcode) error {
 }
 
 func (c *CPU) branchCycles(ins *Instruction) error {
-	offset := int8(c.readOperand(1))
+	offset := c.readOperand(1)
 	irq := c.irqPolled
 	nmi := c.nmiPolled
 	next := c.PC + 2
-	target := uint16(int32(next) + int32(offset))
+	target := RelativeTarget(next, offset)
 	c.observeCycles(ins, Absolute(target))
+
 	if err := ins.ParamFunc(c, Absolute(target)); err != nil {
 		return err
 	}
@@ -225,11 +226,11 @@ func (c *CPU) operandAddressCycles(mode AddressingMode, access memoryAccess) (ba
 			index = c.Y
 		}
 
-		return uint16(low), uint16(low + index), nil
+		return uint16(low), zeroPageOffset(low, index), nil
 
 	case IndirectXAddressing:
 		c.readCycleKind(uint16(low), BusCycleDummy)
-		base = c.readWordCycles(uint16(low+c.X), true)
+		base = c.readWordCycles(zeroPageOffset(low, c.X), true)
 		return base, base, nil
 
 	case IndirectYAddressing:
@@ -252,8 +253,7 @@ func (c *CPU) operandAddressCycles(mode AddressingMode, access memoryAccess) (ba
 }
 
 func (c *CPU) indexedAddressCycles(base uint16, index byte, access memoryAccess) uint16 {
-	address := base + uint16(index)
-	crossed := base&0xff00 != address&0xff00
+	address, crossed := offsetAddress(base, index)
 	if c.opts.tracing {
 		c.TraceStep.PageCrossed = crossed
 	}
@@ -421,7 +421,7 @@ func (c *CPU) readWordCycles(address uint16, wrap bool) uint16 {
 	low := c.readCycle(address)
 	next := address + 1
 	if wrap {
-		next = address&0xff00 | uint16(byte(next))
+		next = NextInPage(address)
 	}
 
 	return uint16(low) | uint16(c.readCycle(next))<<8

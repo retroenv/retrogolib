@@ -117,17 +117,11 @@ func paramReaderZeroPageY(c *CPU) ([]any, []byte, bool) {
 }
 
 func paramReaderRelative(c *CPU) ([]any, []byte, bool) {
-	offset := uint16(c.memory.Read(c.PC + 1))
-
-	var address uint16
-	if offset < 0x80 {
-		address = c.PC + 2 + offset
-	} else {
-		address = c.PC + 2 + offset - 0x100
-	}
+	offset := c.memory.Read(c.PC + 1)
+	address := RelativeTarget(c.PC+2, offset)
 
 	params := []any{Absolute(address)}
-	opcodes := []byte{byte(offset)}
+	opcodes := []byte{offset}
 
 	return params, opcodes, false
 }
@@ -148,7 +142,7 @@ func paramReaderIndirect(c *CPU) ([]any, []byte, bool) {
 
 func paramReaderIndirectX(c *CPU) ([]any, []byte, bool) {
 	b := c.memory.Read(c.PC + 1)
-	offset := uint16(b + c.X)
+	offset := zeroPageOffset(b, c.X)
 
 	address := c.memory.ReadWordBug(offset)
 	params := []any{IndirectResolved(address), &c.X}
@@ -204,12 +198,7 @@ func paramReaderZeroPageRelative(c *CPU) ([]any, []byte, bool) {
 	zp := c.memory.Read(c.PC + 1)
 	rel := c.memory.Read(c.PC + 2)
 
-	var target uint16
-	if rel < 0x80 {
-		target = c.PC + 3 + uint16(rel)
-	} else {
-		target = c.PC + 3 + uint16(rel) - 0x100
-	}
+	target := RelativeTarget(c.PC+3, rel)
 
 	params := []any{ZeroPage(zp), Absolute(target)}
 	opcodes := []byte{zp, rel}
