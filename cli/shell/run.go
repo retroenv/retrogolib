@@ -20,6 +20,8 @@ type Config struct {
 	Execute func(ctx context.Context, args []string, readAnswer func() (string, error)) (done bool, err error)
 	// Prompt returns the prompt before each command. The default is "> ".
 	Prompt func() string
+	// Repeat permits an empty terminal line to repeat a successful command.
+	Repeat func(args []string) bool
 }
 
 func (config Config) prompt() string {
@@ -27,6 +29,13 @@ func (config Config) prompt() string {
 		return "> "
 	}
 	return config.Prompt()
+}
+
+func (config Config) repeatArgs(args []string, interactive bool, err error) []string {
+	if interactive && err == nil && config.Repeat != nil && config.Repeat(args) {
+		return args
+	}
+	return nil
 }
 
 // Run writes prompts and errors to diagnostics. It continues after command errors
@@ -97,10 +106,17 @@ func run(ctx context.Context, input io.Reader, diagnostics io.Writer, config Con
 		confirm = shellConfirmation(read)
 	}
 
+	return runLines(ctx, diagnostics, config, read, confirm, editor != nil)
+}
+
+func runLines(ctx context.Context, diagnostics io.Writer, config Config, read lineReader,
+	confirm func() (string, error), interactive bool) error {
+
 	failures := shellFailures{
-		interactive: editor != nil,
+		interactive: interactive,
 	}
 
+	var previous []string
 	for {
 		result := read(shellReadRequest{
 			prompt:   config.prompt(),
@@ -111,6 +127,7 @@ func run(ctx context.Context, input io.Reader, diagnostics io.Writer, config Con
 			return failures.cancelled(ctx)
 		}
 		if errors.Is(result.err, errTerminalOverflow) {
+			previous = nil
 			failures.report(diagnostics, result.err)
 			continue
 		}
@@ -122,6 +139,11 @@ func run(ctx context.Context, input io.Reader, diagnostics io.Writer, config Con
 		}
 
 		args, err := Split(result.line)
+		if interactive && result.line == "" {
+			args = previous
+		}
+
+		previous = nil
 		if err != nil {
 			failures.report(diagnostics, err)
 			continue
@@ -134,6 +156,8 @@ func run(ctx context.Context, input io.Reader, diagnostics io.Writer, config Con
 		if err != nil {
 			failures.report(diagnostics, err)
 		}
+
+		previous = config.repeatArgs(args, interactive, err)
 
 		if done {
 			return failures.err()

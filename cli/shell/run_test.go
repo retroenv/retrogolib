@@ -22,6 +22,39 @@ func TestShellPathBackslashes(t *testing.T) {
 	assert.Equal(t, []string{"upload", `\\host\share sd:/dest`}, args)
 }
 
+func TestRepeatCommand(t *testing.T) {
+	for _, interactive := range []bool{false, true} {
+		lines := []string{"", "s --compact", "", "regs", "", "next", "", ""}
+		var calls []string
+		config := Config{
+			Execute: func(_ context.Context, args []string, _ func() (string, error)) (bool, error) {
+				calls = append(calls, strings.Join(args, " "))
+				if args[0] == "next" {
+					return false, errors.New("step failed")
+				}
+				return false, nil
+			},
+			Repeat: func(args []string) bool { return args[0] != "regs" },
+		}
+		read := func(_ shellReadRequest) scanResult {
+			if len(lines) == 0 {
+				return scanResult{eof: true}
+			}
+			line := lines[0]
+			lines = lines[1:]
+			return scanResult{line: line}
+		}
+		err := runLines(t.Context(), io.Discard, config, read, nil, interactive)
+		if interactive {
+			assert.NoError(t, err)
+			assert.Equal(t, []string{"s --compact", "s --compact", "regs", "next"}, calls)
+		} else {
+			assert.Error(t, err)
+			assert.Equal(t, []string{"s --compact", "regs", "next"}, calls)
+		}
+	}
+}
+
 // A tool can change its prompt and stop the session without a device or a terminal.
 func TestRunCallbacks(t *testing.T) {
 	var diagnostics strings.Builder
