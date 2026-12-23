@@ -3,9 +3,49 @@ package parameter
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
 )
+
+// Assembly formats a decoded NMOS instruction. An asterisk marks unofficial opcodes.
+func (c Converter) Assembly(ins cpu6502.Decoded) string {
+	if ins.Op.Instruction == nil {
+		return ""
+	}
+	operand, err := String(c, ins.Op.Addressing, ins.Operand())
+	if err != nil {
+		return ""
+	}
+	name := strings.ToUpper(ins.Op.Instruction.Name)
+	if ins.Op.Instruction.Unofficial {
+		name = "*" + name
+	}
+
+	if operand == "" {
+		return name
+	}
+	return name + " " + operand
+}
+
+// Expression formats an assembler expression without interpreting it as a number.
+// It returns an error if the addressing mode has no operand for the expression.
+func (c Converter) Expression(mode cpu6502.AddressingMode, expression string) (string, error) {
+	switch mode {
+	case cpu6502.ImpliedAddressing, cpu6502.AccumulatorAddressing:
+		if expression != "" {
+			return "", fmt.Errorf("addressing mode %d does not accept expression %q", mode, expression)
+		}
+		return String(c, mode, nil)
+
+	case cpu6502.ImmediateAddressing:
+		return "#" + expression, nil
+	case cpu6502.RelativeAddressing:
+		return expression, nil
+	default:
+		return String(c, mode, expression)
+	}
+}
 
 // String returns the parameters as a string that is compatible to the assembler presented by the converter.
 // nolint:cyclop

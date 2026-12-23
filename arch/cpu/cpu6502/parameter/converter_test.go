@@ -205,3 +205,73 @@ func TestParameterIntTypes(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, "$8000,Y", s)
 }
+
+func TestAssembly(t *testing.T) {
+	cfg := Config{
+		IndirectPrefix: "(",
+		IndirectSuffix: ")",
+	}
+	original := New(cfg)
+	cfg.UppercaseAccumulator = true
+	cfg.ShortIndirect = true
+	debug := New(cfg)
+	for _, tc := range []struct {
+		opcode          byte
+		original, debug string
+	}{
+		{0x0a, "ASL a", "ASL A"},
+		{0xa1, "LDA ($0040,X)", "LDA ($40,X)"},
+		{0xb1, "LDA ($0040),Y", "LDA ($40),Y"},
+		{0x6c, "JMP ($0040)", "JMP ($0040)"},
+		{0xd0, "BNE $8042", "BNE $8042"},
+		{0xea, "NOP", "NOP"},
+	} {
+		ins, ok := cpu6502.Decode(0x8000, []byte{tc.opcode, 0x40, 0})
+		assert.True(t, ok)
+		assert.Equal(t, tc.original, original.Assembly(ins))
+		assert.Equal(t, tc.debug, debug.Assembly(ins))
+	}
+}
+
+func TestExpression(t *testing.T) {
+	conv := New(Config{
+		AbsolutePrefix: "a:",
+		IndirectPrefix: "(",
+		IndirectSuffix: ")",
+		ZeroPagePrefix: "z:",
+	})
+	for _, tc := range []struct {
+		mode cpu6502.AddressingMode
+		want string
+	}{
+		{cpu6502.ImmediateAddressing, "#LABEL"},
+		{cpu6502.RelativeAddressing, "LABEL"},
+		{cpu6502.AbsoluteAddressing, "a:LABEL"},
+		{cpu6502.AbsoluteXAddressing, "a:LABEL,X"},
+		{cpu6502.AbsoluteYAddressing, "a:LABEL,Y"},
+		{cpu6502.ZeroPageAddressing, "z:LABEL"},
+		{cpu6502.ZeroPageXAddressing, "z:LABEL,X"},
+		{cpu6502.ZeroPageYAddressing, "z:LABEL,Y"},
+		{cpu6502.IndirectAddressing, "(LABEL)"},
+		{cpu6502.IndirectXAddressing, "(LABEL,X)"},
+		{cpu6502.IndirectYAddressing, "(LABEL),Y"},
+	} {
+		got, err := conv.Expression(tc.mode, "LABEL")
+		assert.NoError(t, err)
+		assert.Equal(t, tc.want, got)
+	}
+}
+
+// TestExpressionWithoutOperand checks modes without an operand. Expression
+// previously discarded the text for these modes and did not return an error.
+func TestExpressionWithoutOperand(t *testing.T) {
+	conv := New(Config{})
+	for _, mode := range []cpu6502.AddressingMode{cpu6502.ImpliedAddressing, cpu6502.AccumulatorAddressing} {
+		_, err := conv.Expression(mode, "LABEL")
+		assert.ErrorContains(t, err, "LABEL")
+	}
+
+	got, err := conv.Expression(cpu6502.AccumulatorAddressing, "")
+	assert.NoError(t, err)
+	assert.Equal(t, "a", got)
+}

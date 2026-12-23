@@ -13,6 +13,10 @@ type Config struct {
 	AbsolutePrefix string
 	IndirectPrefix string
 	IndirectSuffix string
+	// UppercaseAccumulator prints A instead of a.
+	UppercaseAccumulator bool
+	// ShortIndirect uses two digits for indexed zero-page pointers.
+	ShortIndirect bool
 }
 
 // Converter converts the opcode parameters to specific assembler compatible output.
@@ -34,6 +38,9 @@ func (c Converter) Immediate(param any) string {
 
 // Accumulator converts the parameters to the assembler implementation compatible string.
 func (c Converter) Accumulator() string {
+	if c.cfg.UppercaseAccumulator {
+		return "A"
+	}
 	return "a"
 }
 
@@ -183,7 +190,7 @@ func (c Converter) IndirectX(param any) (string, error) {
 
 	switch val := param.(type) {
 	case cpu6502.Indirect, cpu6502.IndirectX:
-		fmt.Fprintf(&builder, "$%04X", val)
+		c.indexedPointer(&builder, val)
 	case string:
 		builder.WriteString(val)
 	default:
@@ -203,7 +210,7 @@ func (c Converter) IndirectY(param any) (string, error) {
 
 	switch val := param.(type) {
 	case cpu6502.Indirect, cpu6502.IndirectY:
-		fmt.Fprintf(&builder, "$%04X", val)
+		c.indexedPointer(&builder, val)
 	case string:
 		builder.WriteString(val)
 	default:
@@ -214,4 +221,13 @@ func (c Converter) IndirectY(param any) (string, error) {
 	builder.WriteString(",Y")
 
 	return builder.String(), nil
+}
+
+func (c Converter) indexedPointer(builder *strings.Builder, value any) {
+	digits := 4
+	if c.cfg.ShortIndirect {
+		digits = 2
+	}
+
+	fmt.Fprintf(builder, "$%0*X", digits, value)
 }
