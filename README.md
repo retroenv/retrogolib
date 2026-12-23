@@ -38,7 +38,7 @@ import "github.com/retroenv/retrogolib/arch/cpu/cpu6502"
     ├─ analysis                    fixed-width known-bit values and CPU transfer analysis
     │  └─ knownbits                fixed-width integers with known-zero and known-one bits
     ├─ app                         common application and service helpers
-    │  ├─ buildinfo                release metadata and version formatting
+    │  ├─ buildinfo                release metadata, short labels and full version output
     │  ├─ config                   configuration loading, parsing, and persistence
     │  └─ log                      structured logging with log/slog
     ├─ arch                        shared architecture constants and types
