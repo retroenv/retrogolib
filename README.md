@@ -56,6 +56,8 @@ import "github.com/retroenv/retrogolib/arch/cpu/cpu6502"
     ├─ assert                      test assertion helpers
     ├─ cli                         subcommands, aliases, global flags, and positional arguments
     │  └─ shell                    interactive commands, completion and history
+    ├─ format                      data formats that do not depend on a specific system
+    │  └─ rbf                      Quartus raw binary files for Cyclone II and Cyclone IV E FPGAs
     ├─ host                        frame presentation, audio playback, and headless operation
     │  ├─ audio                    PCM formats and playback controls
     │  │  ├─ sdl2                  SDL2 audio backend
