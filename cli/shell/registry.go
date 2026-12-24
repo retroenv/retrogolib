@@ -207,12 +207,12 @@ func (r *Registry) execute(ctx context.Context, output io.Writer, editor *shellT
 
 	cmd, n := r.lookup(args)
 	if n > 0 {
-		if _, custom := r.commands[helpCommand]; !custom && len(args) == n+1 && (args[n] == "--help" || args[n] == "-h") {
+		if _, custom := r.commands[helpCommand]; !custom && len(args) == n+1 && isHelpFlag(args[n]) {
 			return false, r.help(output, args[:n])
 		}
 		return cmd.Run(ctx, args[n:], answer)
 	}
-	if _, ok := builtinDescriptions[args[0]]; ok {
+	if r.isBuiltin(args[0]) {
 		return r.builtin(output, editor, args)
 	}
 	if r.config.Execute != nil {
@@ -221,7 +221,7 @@ func (r *Registry) execute(ctx context.Context, output io.Writer, editor *shellT
 	return false, fmt.Errorf("unknown command %q", args[0])
 }
 
-// helpRequest converts question mark shortcuts to a help command.
+// helpRequest converts question mark shortcuts and the help flag of a built-in command to a help command.
 // A final "help" is an operand unless it follows a command with subcommands.
 func (r *Registry) helpRequest(args []string) []string {
 	last := len(args) - 1
@@ -247,6 +247,9 @@ func (r *Registry) helpRequest(args []string) []string {
 	case hasAlias:
 		return slices.Concat([]string{helpCommand, attached}, args[1:])
 
+	case last == 1 && r.isBuiltin(args[0]) && isHelpFlag(args[1]):
+		return []string{helpCommand, args[0]}
+
 	case last > 0 && args[last] == helpCommand:
 		// An explicit "help" subcommand takes precedence.
 		if _, n := r.lookup(args); n == last && r.hasSubcommands(args[:n]) {
@@ -255,6 +258,14 @@ func (r *Registry) helpRequest(args []string) []string {
 	}
 
 	return args
+}
+
+// isBuiltin reports whether the registry runs its own version of the command.
+func (r *Registry) isBuiltin(name string) bool {
+	_, builtin := builtinDescriptions[name]
+	_, custom := r.commands[name]
+
+	return builtin && !custom
 }
 
 func (r *Registry) hasSubcommands(path []string) bool {
@@ -349,4 +360,8 @@ func (r *Registry) help(out io.Writer, args []string) error {
 		return fmt.Errorf("unknown command %q", prefix)
 	}
 	return nil
+}
+
+func isHelpFlag(arg string) bool {
+	return arg == "--help" || arg == "-h"
 }

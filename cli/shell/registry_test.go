@@ -91,6 +91,32 @@ func TestRegistryHelpForms(t *testing.T) {
 	assert.Equal(t, []string{"rom run:help"}, called)
 }
 
+// A built-in command reported that it takes no arguments.
+func TestBuiltinHelpFlag(t *testing.T) {
+	for _, name := range []string{"clear", "exit", "help", "history"} {
+		for _, flag := range []string{"--help", "-h"} {
+			line := name + " " + flag
+			output, _, _ := runRegistryLine(t, line, false)
+			assert.True(t, strings.HasPrefix(output, name+" "), line+": "+output)
+		}
+	}
+	_, diagnostics, _ := runRegistryLine(t, "history --all", true)
+	assert.Contains(t, diagnostics, "history takes no arguments")
+
+	// A registered help command also gets the request.
+	var requests [][]string
+	sh := shell.New(shell.Config{})
+	assert.NoError(t, sh.Register(shell.Command{
+		Name: "help",
+		Run: func(_ context.Context, args []string, _ func() (string, error)) (bool, error) {
+			requests = append(requests, args)
+			return false, nil
+		},
+	}))
+	assert.NoError(t, sh.Run(t.Context(), strings.NewReader("history --help\nhelp --help\n"), io.Discard, io.Discard))
+	assert.Equal(t, [][]string{{"history"}, {"--help"}}, requests)
+}
+
 func TestRegistrySuggestions(t *testing.T) {
 	tests := map[string]string{
 		"romm":       "Did you mean rom?",
