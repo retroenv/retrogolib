@@ -49,7 +49,7 @@ import "github.com/retroenv/retrogolib/arch/cpu/cpu6502"
     │  │  ├─ x86                   Intel x86 instruction definitions from 8086 through 80486
     │  │  └─ z80                   Zilog Z80 emulator, including prefixed and undocumented opcodes
     │  └─ system/nes               Nintendo Entertainment System support
-    │     ├─ cartridge             .nes ROM loading and saving
+    │     ├─ cartridge             .nes header inspection, ROM loading and saving
     │     ├─ codedatalog           Raw FCEUX NES code/data logs
     │     ├─ parameter             assembler-compatible instruction parameter formatting
     │     └─ register              NES memory-register constants

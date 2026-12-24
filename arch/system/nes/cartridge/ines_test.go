@@ -259,3 +259,59 @@ func testRom() []byte {
 
 	return b
 }
+
+// Byte 9 of an iNES header has only the TV system in bit 0. The other bits are
+// reserved. The loader must not give them to VideoFormat, or Save writes a
+// different format or fails.
+func TestLoadFileIgnoresReservedVideoBits(t *testing.T) {
+	for _, flags := range []byte{0x02, 0x03, 0xFE} {
+		data := make([]byte, 16+16384)
+		copy(data, []byte{'N', 'E', 'S', 0x1a, 1})
+		data[9] = flags
+
+		cart, err := LoadFile(bytes.NewReader(data))
+		assert.NoError(t, err)
+		assert.Equal(t, flags&1, cart.VideoFormat)
+
+		header, err := cart.HeaderBytes()
+		assert.NoError(t, err)
+		assert.Equal(t, byte(0), header[7]&0x0C, "header must stay iNES")
+		assert.Equal(t, flags&1, header[9])
+	}
+}
+
+// TestLoadFileArchaicHeader checks that a header with "DiskDude!" in bytes
+// 7-15 gives the mapper of byte 6 and ignores bytes 7-9.
+func TestLoadFileArchaicHeader(t *testing.T) {
+	data := make([]byte, 16+16384+8192)
+	copy(data, []byte{'N', 'E', 'S', 0x1a, 1, 1, 0x41})
+	copy(data[7:], "DiskDude!")
+
+	cart, err := LoadFile(bytes.NewReader(data))
+	assert.NoError(t, err)
+	assert.Equal(t, uint16(4), cart.Mapper)
+	assert.Equal(t, uint8(0), cart.RAM)
+	assert.Equal(t, uint8(0), cart.VideoFormat)
+	assert.Equal(t, MirrorVertical, cart.Mirror)
+}
+
+// TestLoadFileArchaicFormatBits checks the format bits 2 and 3 of byte 7 when
+// bytes 12-15 are zero. Only the value 0 is iNES and only the value 8 is NES 2.0.
+// The loader used byte 7 as the high mapper nibble for the values 4 and 12.
+func TestLoadFileArchaicFormatBits(t *testing.T) {
+	for _, flags := range []byte{0x44, 0x4C} {
+		data := make([]byte, HeaderSize+prgROMSizeUnit)
+		copy(data, []byte{'N', 'E', 'S', 0x1a, 1, 0, 0x41, flags, 2, 1})
+
+		header, ok := ParseHeader(data)
+		assert.True(t, ok)
+		assert.False(t, header.NES2)
+		assert.Equal(t, uint16(4), header.MapperID)
+
+		cart, err := LoadFile(bytes.NewReader(data))
+		assert.NoError(t, err)
+		assert.Equal(t, uint16(4), cart.Mapper)
+		assert.Equal(t, uint8(0), cart.RAM)
+		assert.Equal(t, uint8(0), cart.VideoFormat)
+	}
+}

@@ -1,8 +1,6 @@
 package cartridge
 
 import (
-	"encoding/binary"
-	"errors"
 	"fmt"
 	"io"
 )
@@ -24,20 +22,14 @@ var iNESFileMagic = [4]byte{'N', 'E', 'S', 0x1a}
 // LoadFile loads an iNES or NES 2.0 file.
 // NES 2.0 ROM areas larger than 64 MiB are not supported.
 func LoadFile(reader io.Reader) (*Cartridge, error) {
-	var header header
-	if err := binary.Read(reader, binary.LittleEndian, &header); err != nil {
-		return nil, fmt.Errorf("reading header: %w", err)
+	header, err := readHeader(reader)
+	if err != nil {
+		return nil, err
 	}
 
-	if header.Magic != iNESFileMagic {
-		return nil, errors.New("invalid file header magic")
-	}
-
-	if header.Control2&0x0C == 0x08 {
+	if header.isNES2() {
 		return loadNES2(reader, header)
 	}
-
-	mapper := uint16(mergeNibbles(highNibble(header.Control2), highNibble(header.Control1)))
 
 	mirror := MirrorMode(header.Control1 & verticalMirroringFlag)
 
@@ -74,7 +66,7 @@ func LoadFile(reader io.Reader) (*Cartridge, error) {
 		CHR:         chr,
 		RAM:         header.NumRAM,
 		Trainer:     trainer,
-		Mapper:      mapper,
+		Mapper:      header.mapper(),
 		Mirror:      mirror,
 		Battery:     battery,
 		VideoFormat: header.VideoFormat,
@@ -108,15 +100,4 @@ func LoadBuffer(reader io.Reader) (*Cartridge, error) {
 		Battery:     0,
 		VideoFormat: 0,
 	}, nil
-}
-
-type header struct {
-	Magic       [4]byte // iNES magic number
-	NumPRG      byte    // number of PRG-ROM banks (16KB each)
-	NumCHR      byte    // number of CHR-ROM banks (8KB each)
-	Control1    byte    // control bits
-	Control2    byte    // control bits
-	NumRAM      byte    // PRG-RAM size (x 8KB)
-	VideoFormat byte    // 0 NTSC, 1 PAL
-	Reserved    [6]byte // unused padding
 }

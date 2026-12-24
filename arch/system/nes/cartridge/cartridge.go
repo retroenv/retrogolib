@@ -1,4 +1,4 @@
-// Package cartridge provides .nes ROM loading and saving.
+// Package cartridge provides .nes header inspection, ROM loading and saving.
 package cartridge
 
 import (
@@ -35,13 +35,13 @@ func New() *Cartridge {
 }
 
 // HeaderBytes returns the canonical 16-byte iNES or NES 2.0 header.
-func (c *Cartridge) HeaderBytes() ([16]byte, error) {
+func (c *Cartridge) HeaderBytes() ([HeaderSize]byte, error) {
 	header, err := c.fileHeader()
 	if err != nil {
-		return [16]byte{}, err
+		return [HeaderSize]byte{}, err
 	}
 
-	var data [16]byte
+	var data [HeaderSize]byte
 	copy(data[:4], header.Magic[:])
 	data[4] = header.NumPRG
 	data[5] = header.NumCHR

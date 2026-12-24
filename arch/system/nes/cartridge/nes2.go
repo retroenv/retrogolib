@@ -98,7 +98,7 @@ func (c *Cartridge) nes2Header(hdr header) (header, error) {
 
 	hdr.NumPRG = prgLow
 	hdr.NumCHR = chrLow
-	hdr.Control2 = (hdr.Control2 & 0xF0) | 8 | metadata.ConsoleType
+	hdr.Control2 = (hdr.Control2 & 0xF0) | formatNES2 | metadata.ConsoleType
 	hdr.NumRAM = metadata.Submapper<<4 | byte(c.Mapper>>8)
 	hdr.VideoFormat = chrHigh<<4 | prgHigh
 	hdr.Reserved = [6]byte{ram[0], ram[1], c.VideoFormat, metadata.ConsoleData,
@@ -119,7 +119,7 @@ func loadNES2(reader io.Reader, hdr header) (*Cartridge, error) {
 	}
 
 	cart := &Cartridge{
-		Mapper:      uint16(hdr.Control1>>4) | uint16(hdr.Control2&0xF0) | uint16(hdr.NumRAM&15)<<8,
+		Mapper:      hdr.mapper(),
 		Mirror:      MirrorMode(hdr.Control1 & verticalMirroringFlag),
 		Battery:     (hdr.Control1 & batteryFlag) >> 1,
 		VideoFormat: hdr.Reserved[2] & 3,
@@ -137,7 +137,7 @@ func loadNES2(reader io.Reader, hdr header) (*Cartridge, error) {
 
 func decodeNES2Metadata(hdr header) *NES2Metadata {
 	return &NES2Metadata{
-		Submapper: hdr.NumRAM >> 4,
+		Submapper: hdr.submapper(),
 		RAMSizes: RAMSizes{
 			PRGVolatile:    decodeRAMSize(hdr.Reserved[0] & 15),
 			PRGNonvolatile: decodeRAMSize(hdr.Reserved[0] >> 4),
@@ -192,18 +192,7 @@ func readNES2Data(reader io.Reader, cart *Cartridge, trainer bool, prgSize, chrS
 }
 
 func decodeROMSize(low, high byte, unit int) (int, error) {
-	size := (uint64(high)<<8 | uint64(low)) * uint64(unit)
-	if high == 15 {
-		// NES 2.0 uses 2^E * (2*M+1) bytes when the high nibble is 15.
-		// Check the exponent before multiplication to prevent uint64 overflow.
-		exponent := low >> 2
-		multiplier := uint64(low&3)*2 + 1
-		if exponent > 26 {
-			return 0, errROMSize
-		}
-		size = (uint64(1) << exponent) * multiplier
-	}
-
+	size := romSize(low, high, uint64(unit))
 	if size > maxROMSize {
 		return 0, errROMSize
 	}
