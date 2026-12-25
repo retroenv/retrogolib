@@ -57,6 +57,7 @@ import "github.com/retroenv/retrogolib/arch/cpu/cpu6502"
     ├─ cli                         subcommands, aliases, global flags, and positional arguments
     │  └─ shell                    interactive commands, completion and history
     ├─ format                      data formats that do not depend on a specific system
+    │  ├─ fattime                  dates and times of FAT directory entries
     │  └─ rbf                      Quartus raw binary files for Cyclone II and Cyclone IV E FPGAs
     ├─ host                        frame presentation, audio playback, and headless operation
     │  ├─ audio                    PCM formats and playback controls
