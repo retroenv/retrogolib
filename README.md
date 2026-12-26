@@ -58,7 +58,8 @@ import "github.com/retroenv/retrogolib/arch/cpu/cpu6502"
     │  └─ shell                    interactive commands, completion and history
     ├─ format                      data formats that do not depend on a specific system
     │  ├─ fattime                  dates and times of FAT directory entries
-    │  └─ rbf                      Quartus raw binary files for Cyclone II and Cyclone IV E FPGAs
+    │  ├─ rbf                      Quartus raw binary files for Cyclone II and Cyclone IV E FPGAs
+    │  └─ rtc                      real-time clock dates and times in packed BCD
     ├─ host                        frame presentation, audio playback, and headless operation
     │  ├─ audio                    PCM formats and playback controls
     │  │  ├─ sdl2                  SDL2 audio backend
