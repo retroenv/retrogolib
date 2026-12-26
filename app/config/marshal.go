@@ -49,25 +49,17 @@ func (c *Config) parseTag(tag, parentSection string) TagInfo {
 	if strings.Contains(path, ".") {
 		info.Section, info.Key = c.parseDottedPath(path)
 	} else {
-		info.Section, info.Key = c.parseSimplePath(path, parentSection)
+		info.Section = parentSection
+		info.Key = c.normalizeName(path)
 	}
 
 	// Parse options like default=value and required
-	for i := 1; i < len(parts); i++ {
-		option := strings.TrimSpace(parts[i])
+	for _, part := range parts[1:] {
+		option := strings.TrimSpace(part)
 		if strings.HasPrefix(option, defaultPrefix) {
-			// Preserve whitespace in default value by working with original part
-			originalOption := parts[i]
-			trimmed := strings.TrimSpace(originalOption)
-			if strings.HasPrefix(trimmed, defaultPrefix) {
-				// Find where "default=" ends in the original string
-				prefixIndex := strings.Index(originalOption, defaultPrefix)
-				if prefixIndex != -1 {
-					valueStart := prefixIndex + len(defaultPrefix)
-					info.DefaultValue = originalOption[valueStart:]
-					info.HasDefault = true
-				}
-			}
+			// Use the untrimmed part to keep the trailing whitespace of the value.
+			_, info.DefaultValue, _ = strings.Cut(part, defaultPrefix)
+			info.HasDefault = true
 		} else if option == "required" {
 			info.Required = true
 		}
@@ -84,28 +76,18 @@ func (c *Config) parseDottedPath(path string) (section, key string) {
 	return c.normalizeName(path[:lastDot]), c.normalizeName(path[lastDot+1:])
 }
 
-// parseSimplePath parses a simple path (no dots) into section and key.
-func (c *Config) parseSimplePath(path, parentSection string) (section, key string) {
-	if parentSection != "" {
-		return c.normalizeName(parentSection), c.normalizeName(path)
-	}
-	return "", c.normalizeName(path) // Use empty string for root-level keys
-}
+// nestedSection returns the section name of a nested struct field. The path is
+// the tag text before the first comma, without outer spaces. A path with a dot
+// is the full name. Other paths are relative to the parent section.
+func (c *Config) nestedSection(tag, parentSection string) string {
+	path, _, _ := strings.Cut(tag, ",")
+	path = strings.TrimSpace(path)
+	name := c.normalizeName(path)
 
-// generateFieldTag creates an automatic config tag for fields without explicit tags.
-func (c *Config) generateFieldTag(fieldName, parentSection string, isStruct bool) string {
-	fieldNameLower := c.normalizeName(fieldName)
-
-	if isStruct {
-		// For nested structs, return just the field name (section will be combined with parent in unmarshal/marshal logic)
-		return fieldNameLower
+	if parentSection == "" || strings.Contains(path, ".") {
+		return name
 	}
-
-	// For simple fields, create section.key format or root-level key
-	if parentSection != "" {
-		return parentSection + "." + fieldNameLower
-	}
-	return fieldNameLower // Return just the field name for root-level keys
+	return parentSection + "." + name
 }
 
 // updateValue updates a configuration value with type conversion.
@@ -147,20 +129,7 @@ func (c *Config) updateValue(sectionName, key string, value any) error {
 func (c *Config) unmarshalNestedStruct(field reflect.StructField, fieldValue reflect.Value, tag,
 	parentSection string) error {
 
-	var sectionName string
-
-	// Handle tag parsing for nested structs
-	if strings.Contains(tag, ".") {
-		// For explicit nested tags like "system.cpu", use the full tag as section name
-		sectionName = c.normalizeName(tag)
-	} else {
-		// For simple tags (automatic mapping), combine with parent section
-		if parentSection != "" {
-			sectionName = parentSection + "." + c.normalizeName(tag)
-		} else {
-			sectionName = c.normalizeName(tag)
-		}
-	}
+	sectionName := c.nestedSection(tag, parentSection)
 
 	// Nested struct - recursively unmarshal with section as parent
 	if err := c.unmarshalStruct(fieldValue, sectionName); err != nil {
@@ -181,12 +150,7 @@ func (c *Config) unmarshalSimpleField(field reflect.StructField, fieldValue refl
 	tagInfo := c.parseTag(tag, parentSection)
 
 	// Get value from configuration
-	var value Value
-	var exists bool
-
-	if c.sections[tagInfo.Section] != nil {
-		value, exists = c.sections[tagInfo.Section][tagInfo.Key]
-	}
+	value, exists := c.sections[tagInfo.Section][tagInfo.Key]
 
 	// If key doesn't exist and we have a default value, use it
 	if !exists && tagInfo.HasDefault {
@@ -247,7 +211,7 @@ func (c *Config) unmarshalStruct(rv reflect.Value, parentSection string) error {
 
 		// Generate automatic tag if none provided
 		if tag == "" {
-			tag = c.generateFieldTag(field.Name, parentSection, fieldValue.Kind() == reflect.Struct)
+			tag = field.Name
 		}
 
 		if fieldValue.Kind() == reflect.Struct {
@@ -333,7 +297,7 @@ func (c *Config) marshalStruct(rv reflect.Value, parentSection string) error {
 
 		// Generate automatic tag if none provided
 		if tag == "" {
-			tag = c.generateFieldTag(field.Name, parentSection, fieldValue.Kind() == reflect.Struct)
+			tag = field.Name
 		}
 
 		if fieldValue.Kind() == reflect.Struct {
@@ -354,19 +318,7 @@ func (c *Config) marshalStruct(rv reflect.Value, parentSection string) error {
 func (c *Config) marshalNestedStruct(field reflect.StructField, fieldValue reflect.Value, tag,
 	parentSection string) error {
 
-	// Handle nested struct marshaling with deep nesting support
-	var sectionName string
-	if strings.Contains(tag, ".") {
-		// For explicit nested tags like "system.cpu", use the full tag as section name
-		sectionName = c.normalizeName(tag)
-	} else {
-		// For simple tags, combine with parent section
-		if parentSection != "" {
-			sectionName = parentSection + "." + c.normalizeName(tag)
-		} else {
-			sectionName = c.normalizeName(tag)
-		}
-	}
+	sectionName := c.nestedSection(tag, parentSection)
 
 	// Nested struct - recursively marshal
 	if err := c.marshalStruct(fieldValue, sectionName); err != nil {
@@ -403,11 +355,7 @@ func (c *Config) marshalSimpleField(field reflect.StructField, fieldValue reflec
 func (c *Config) parseDefaultValue(defaultStr string, fieldType reflect.Type) (Value, error) {
 	switch fieldType.Kind() {
 	case reflect.String:
-		return Value{
-			Raw:    defaultStr,
-			parsed: defaultStr,
-			vtype:  stringType,
-		}, nil
+		return newValue(defaultStr, defaultStr, stringType), nil
 
 	case reflect.Int, reflect.Int32, reflect.Int64:
 		// Check for hex format first
@@ -416,44 +364,28 @@ func (c *Config) parseDefaultValue(defaultStr string, fieldType reflect.Type) (V
 			if err != nil {
 				return Value{}, fmt.Errorf("invalid hex default value %q: %w", defaultStr, err)
 			}
-			return Value{
-				Raw:    defaultStr,
-				parsed: int(parsed),
-				vtype:  hexType,
-			}, nil
+			return newValue(defaultStr, int(parsed), hexType), nil
 		}
 		// Regular integer
 		parsed, err := strconv.ParseInt(defaultStr, 10, 64)
 		if err != nil {
 			return Value{}, fmt.Errorf("invalid int default value %q: %w", defaultStr, err)
 		}
-		return Value{
-			Raw:    defaultStr,
-			parsed: int(parsed),
-			vtype:  intType,
-		}, nil
+		return newValue(defaultStr, int(parsed), intType), nil
 
 	case reflect.Bool:
 		parsed, err := strconv.ParseBool(defaultStr)
 		if err != nil {
 			return Value{}, fmt.Errorf("invalid bool default value %q: %w", defaultStr, err)
 		}
-		return Value{
-			Raw:    defaultStr,
-			parsed: parsed,
-			vtype:  boolType,
-		}, nil
+		return newValue(defaultStr, parsed, boolType), nil
 
 	case reflect.Float32, reflect.Float64:
 		parsed, err := strconv.ParseFloat(defaultStr, 64)
 		if err != nil {
 			return Value{}, fmt.Errorf("invalid float default value %q: %w", defaultStr, err)
 		}
-		return Value{
-			Raw:    defaultStr,
-			parsed: parsed,
-			vtype:  floatType,
-		}, nil
+		return newValue(defaultStr, parsed, floatType), nil
 
 	default:
 		return Value{}, fmt.Errorf("unsupported field type for default value: %s", fieldType)

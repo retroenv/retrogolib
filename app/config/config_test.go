@@ -10,13 +10,119 @@ import (
 	"github.com/retroenv/retrogolib/assert"
 )
 
-type TestConfig struct {
-	CPU   string `config:"emulation.cpu"`
-	Debug bool   `config:"emulation.debug"`
-	Speed int    `config:"emulation.speed"`
+var tagInfoTests = []struct {
+	name     string
+	tag      string
+	parent   string
+	expected TagInfo
+}{
+	{
+		name:   "simple key with default",
+		tag:    "key,default=value",
+		parent: "section",
+		expected: TagInfo{
+			Section:      "section",
+			Key:          "key",
+			DefaultValue: "value",
+			HasDefault:   true,
+		},
+	},
+	{
+		name: "section.key with default",
+		tag:  "test.field,default=123",
+		expected: TagInfo{
+			Section:      "test",
+			Key:          "field",
+			DefaultValue: "123",
+			HasDefault:   true,
+		},
+	},
+	{
+		name: "no default value",
+		tag:  "test.field",
+		expected: TagInfo{
+			Section: "test",
+			Key:     "field",
+		},
+	},
+	{
+		name: "root level with default",
+		tag:  "global_key,default=global_value",
+		expected: TagInfo{
+			Key:          "global_key",
+			DefaultValue: "global_value",
+			HasDefault:   true,
+		},
+	},
+	{
+		name: "whitespace handling",
+		tag:  " section.key , default=spaced value ",
+		expected: TagInfo{
+			Section:      "section",
+			Key:          "key",
+			DefaultValue: "spaced value ",
+			HasDefault:   true,
+		},
+	},
+	{
+		name:   "empty default value",
+		tag:    "key,default=",
+		parent: "section",
+		expected: TagInfo{
+			Section:    "section",
+			Key:        "key",
+			HasDefault: true,
+		},
+	},
+	{
+		name: "required flag only",
+		tag:  "db.url,required",
+		expected: TagInfo{
+			Section:  "db",
+			Key:      "url",
+			Required: true,
+		},
+	},
+	{
+		name: "required with default",
+		tag:  "server.port,required,default=8080",
+		expected: TagInfo{
+			Section:      "server",
+			Key:          "port",
+			DefaultValue: "8080",
+			HasDefault:   true,
+			Required:     true,
+		},
+	},
+	{
+		name: "default with required (different order)",
+		tag:  "api.key,default=dev-key,required",
+		expected: TagInfo{
+			Section:      "api",
+			Key:          "key",
+			DefaultValue: "dev-key",
+			HasDefault:   true,
+			Required:     true,
+		},
+	},
+	{
+		name: "no required flag",
+		tag:  "optional.setting,default=value",
+		expected: TagInfo{
+			Section:      "optional",
+			Key:          "setting",
+			DefaultValue: "value",
+			HasDefault:   true,
+		},
+	},
+}
 
-	Address int     `config:"nes.code_base_address"`
+type TestConfig struct {
+	CPU     string  `config:"emulation.cpu"`
+	Speed   int     `config:"emulation.speed"`
+	Debug   bool    `config:"emulation.debug"`
 	Timeout float64 `config:"network.timeout"`
+	Address int     `config:"nes.code_base_address"`
 }
 
 type NestedConfig struct {
@@ -26,67 +132,30 @@ type NestedConfig struct {
 
 type EmulationConfig struct {
 	CPU   string `config:"cpu"`
-	Debug bool   `config:"debug"`
 	Speed int    `config:"speed"`
+	Debug bool   `config:"debug"`
 }
 
 type NetworkConfig struct {
-	Port    int     `config:"port"`
 	Timeout float64 `config:"timeout"`
+	Port    int     `config:"port"`
 }
 
 type DefaultTestConfig struct {
-	BoolField   bool    `config:"test.bool_field,default=true"`
-	FloatField  float64 `config:"test.float_field,default=3.14"`
-	HexField    int     `config:"test.hex_field,default=0xFF"`
-	IntField    int     `config:"test.int_field,default=42"`
-	StringField string  `config:"test.string_field,default=default_string"`
-
-	NoDefaultInt int    `config:"test.no_default_int"`
-	NoDefaultStr string `config:"test.no_default_str"`
+	StringField  string  `config:"test.string_field,default=default_string"`
+	IntField     int     `config:"test.int_field,default=42"`
+	BoolField    bool    `config:"test.bool_field,default=true"`
+	FloatField   float64 `config:"test.float_field,default=3.14"`
+	HexField     int     `config:"test.hex_field,default=0xFF"`
+	NoDefaultStr string  `config:"test.no_default_str"`
+	NoDefaultInt int     `config:"test.no_default_int"`
 }
 
 type RequiredTestConfig struct {
-	APIKey      string `config:"app.api_key,required"`
-	DatabaseURL string `config:"app.database_url,required"`
-	Port        int    `config:"app.port,required,default=8080"`
-
+	DatabaseURL     string `config:"app.database_url,required"`
+	APIKey          string `config:"app.api_key,required"`
+	Port            int    `config:"app.port,required,default=8080"`
 	OptionalSetting string `config:"app.optional_setting"`
-}
-
-// OpenGLConfig represents OpenGL configuration with mixed tag types
-type OpenGLConfig struct {
-	CoreProfile bool   // Automatic: graphics.opengl.coreprofile
-	Version     string `config:"version"`
-}
-
-// GraphicsConfig represents graphics configuration with nested OpenGL
-type GraphicsConfig struct {
-	Height int  `config:"height"`
-	VSync  bool // Automatic: graphics.vsync
-	Width  int  `config:"width"`
-
-	OpenGL OpenGLConfig `config:"opengl"`
-}
-
-// ChannelsConfig represents audio channels configuration
-type ChannelsConfig struct {
-	MasterVolume float64 `config:"mastervolume"`
-	SFXVolume    float64 // Automatic: audio.channels.sfxvolume
-}
-
-// AudioConfig represents audio configuration with nested channels
-type AudioConfig struct {
-	BufferSize int // Automatic: audio.buffersize
-	SampleRate int `config:"sample_rate"`
-
-	Channels ChannelsConfig // Automatic: uses "channels" subsection
-}
-
-// AppConfig represents application configuration
-type AppConfig struct {
-	Debug bool   `config:"app.debug"` // Explicit tag
-	Name  string // Automatic: app.name
 }
 
 func TestUnmarshal_Success(t *testing.T) {
@@ -319,10 +388,9 @@ old_key = "old_value"`
 
 	// Add new section and key
 	type ExtendedConfig struct {
-		NewKey string `config:"existing.new_key"`
 		OldKey string `config:"existing.old_key"`
-
-		NewVal int `config:"new_section.value"`
+		NewKey string `config:"existing.new_key"`
+		NewVal int    `config:"new_section.value"`
 	}
 
 	extended := ExtendedConfig{
@@ -352,8 +420,7 @@ old_key = "old_value"`
 
 func TestDefaultValues(t *testing.T) {
 	tests := []struct {
-		name string
-
+		name     string
 		data     string
 		expected DefaultTestConfig
 	}{
@@ -361,11 +428,13 @@ func TestDefaultValues(t *testing.T) {
 			name: "all defaults applied",
 			data: `# empty config file`,
 			expected: DefaultTestConfig{
-				StringField: "default_string",
-				IntField:    42,
-				BoolField:   true,
-				FloatField:  3.14,
-				HexField:    255,
+				StringField:  "default_string",
+				IntField:     42,
+				BoolField:    true,
+				FloatField:   3.14,
+				HexField:     255,
+				NoDefaultStr: "",
+				NoDefaultInt: 0,
 			},
 		},
 		{
@@ -419,21 +488,20 @@ no_default_int = 999`,
 
 func TestDefaultValueTypes(t *testing.T) {
 	tests := []struct {
-		name string
-
-		expectedErr bool
+		name        string
 		fieldTag    string
+		expectedErr bool
 	}{
-		{"valid string default", false, "test.field,default=hello"},
-		{"valid int default", false, "test.field,default=123"},
-		{"valid bool default true", false, "test.field,default=true"},
-		{"valid bool default false", false, "test.field,default=false"},
-		{"valid float default", false, "test.field,default=1.23"},
-		{"valid hex default", false, "test.field,default=0xFF"},
-		{"invalid int default", true, "test.field,default=notanumber"},
-		{"invalid bool default", true, "test.field,default=maybe"},
-		{"invalid float default", true, "test.field,default=notafloat"},
-		{"invalid hex default", true, "test.field,default=0xGG"},
+		{"valid string default", "test.field,default=hello", false},
+		{"valid int default", "test.field,default=123", false},
+		{"valid bool default true", "test.field,default=true", false},
+		{"valid bool default false", "test.field,default=false", false},
+		{"valid float default", "test.field,default=1.23", false},
+		{"valid hex default", "test.field,default=0xFF", false},
+		{"invalid int default", "test.field,default=notanumber", true},
+		{"invalid bool default", "test.field,default=maybe", true},
+		{"invalid float default", "test.field,default=notafloat", true},
+		{"invalid hex default", "test.field,default=0xGG", true},
 	}
 
 	config := &Config{sections: make(map[string]Section)}
@@ -467,125 +535,10 @@ func TestDefaultValueTypes(t *testing.T) {
 	}
 }
 
-func TestTagInfoParsing_Basic(t *testing.T) {
+func TestTagInfoParsing(t *testing.T) {
 	config := &Config{}
 
-	tests := []struct {
-		name string
-
-		expected TagInfo
-		parent   string
-		tag      string
-	}{
-		{
-			name:   "simple key with default",
-			tag:    "key,default=value",
-			parent: "section",
-			expected: TagInfo{
-				Section:      "section",
-				Key:          "key",
-				DefaultValue: "value",
-				HasDefault:   true,
-			},
-		},
-		{
-			name:   "section.key with default",
-			tag:    "test.field,default=123",
-			parent: "",
-			expected: TagInfo{
-				Section:      "test",
-				Key:          "field",
-				DefaultValue: "123",
-				HasDefault:   true,
-			},
-		},
-		{
-			name:   "no default value",
-			tag:    "test.field",
-			parent: "",
-			expected: TagInfo{
-				Section:      "test",
-				Key:          "field",
-				DefaultValue: "",
-				HasDefault:   false,
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := config.parseTag(tt.tag, tt.parent)
-			assert.Equal(t, tt.expected, result)
-		})
-	}
-}
-
-func TestTagInfoParsing_Advanced(t *testing.T) {
-	config := &Config{}
-
-	tests := []struct {
-		name string
-
-		expected TagInfo
-		parent   string
-		tag      string
-	}{
-		{
-			name:   "root level with default",
-			tag:    "global_key,default=global_value",
-			parent: "",
-			expected: TagInfo{
-				Section:      "", // Root level uses empty section
-				Key:          "global_key",
-				DefaultValue: "global_value",
-				HasDefault:   true,
-			},
-		},
-		{
-			name:   "whitespace handling",
-			tag:    " section.key , default=spaced value ",
-			parent: "",
-			expected: TagInfo{
-				Section:      "section",
-				Key:          "key",
-				DefaultValue: "spaced value ",
-				HasDefault:   true,
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := config.parseTag(tt.tag, tt.parent)
-			assert.Equal(t, tt.expected, result)
-		})
-	}
-}
-
-func TestTagInfoParsing_EdgeCases(t *testing.T) {
-	config := &Config{}
-
-	edgeTests := []struct {
-		name string
-
-		expected TagInfo
-		parent   string
-		tag      string
-	}{
-		{
-			name:   "empty default value",
-			tag:    "key,default=",
-			parent: "section",
-			expected: TagInfo{
-				Section:      "section",
-				Key:          "key",
-				DefaultValue: "",
-				HasDefault:   true,
-			},
-		},
-	}
-
-	for _, tt := range edgeTests {
+	for _, tt := range tagInfoTests {
 		t.Run(tt.name, func(t *testing.T) {
 			result := config.parseTag(tt.tag, tt.parent)
 			assert.Equal(t, tt.expected, result)
@@ -596,7 +549,6 @@ func TestTagInfoParsing_EdgeCases(t *testing.T) {
 func TestRequiredFields_Success(t *testing.T) {
 	tests := []struct {
 		name string
-
 		data string
 	}{
 		{
@@ -608,12 +560,6 @@ port = 8080`,
 		},
 		{
 			name: "missing optional field is ok",
-			data: `[app]
-database_url = "postgres://localhost/test"
-api_key = "secret123"`,
-		},
-		{
-			name: "required with default - missing field uses default",
 			data: `[app]
 database_url = "postgres://localhost/test"
 api_key = "secret123"`,
@@ -636,8 +582,7 @@ api_key = "secret123"`,
 
 func TestRequiredFields_Errors(t *testing.T) {
 	tests := []struct {
-		name string
-
+		name       string
 		data       string
 		errorField string
 	}{
@@ -658,7 +603,7 @@ port = 8080`,
 		{
 			name:       "empty config with required fields",
 			data:       `# empty config`,
-			errorField: "APIKey",
+			errorField: "DatabaseURL",
 		},
 	}
 
@@ -698,69 +643,6 @@ api_key = "secret123"`
 	assert.Equal(t, "", cfg.OptionalSetting)
 }
 
-func TestTagParsingRequired(t *testing.T) {
-	config := &Config{}
-
-	tests := []struct {
-		name string
-
-		expected TagInfo
-		tag      string
-	}{
-		{
-			name: "required flag only",
-			tag:  "db.url,required",
-			expected: TagInfo{
-				Section:      "db",
-				Key:          "url",
-				DefaultValue: "",
-				HasDefault:   false,
-				Required:     true,
-			},
-		},
-		{
-			name: "required with default",
-			tag:  "server.port,required,default=8080",
-			expected: TagInfo{
-				Section:      "server",
-				Key:          "port",
-				DefaultValue: "8080",
-				HasDefault:   true,
-				Required:     true,
-			},
-		},
-		{
-			name: "default with required (different order)",
-			tag:  "api.key,default=dev-key,required",
-			expected: TagInfo{
-				Section:      "api",
-				Key:          "key",
-				DefaultValue: "dev-key",
-				HasDefault:   true,
-				Required:     true,
-			},
-		},
-		{
-			name: "no required flag",
-			tag:  "optional.setting,default=value",
-			expected: TagInfo{
-				Section:      "optional",
-				Key:          "setting",
-				DefaultValue: "value",
-				HasDefault:   true,
-				Required:     false,
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := config.parseTag(tt.tag, "")
-			assert.Equal(t, tt.expected, result)
-		})
-	}
-}
-
 func TestDuplicateSections_ErrorsBehavior(t *testing.T) {
 	data := `[database]
 host = "localhost"
@@ -778,19 +660,6 @@ port = 3306`
 	_, err := Parse(strings.NewReader(data), Options{})
 	assert.ErrorIs(t, err, ErrDuplicateSection)
 	assert.ErrorContains(t, err, "section 'database' first defined at line 1")
-}
-
-// TestDuplicateSections_ErrorOnDuplicate tests that duplicate sections cause errors.
-func TestDuplicateSections_ErrorOnDuplicate(t *testing.T) {
-	data := `[config]
-key1 = "value1"
-
-[config]
-key2 = "value2"`
-
-	_, err := Parse(strings.NewReader(data), Options{})
-	assert.ErrorIs(t, err, ErrDuplicateSection)
-	assert.ErrorContains(t, err, "section 'config' first defined at line 1")
 }
 
 // TestDuplicateKeys_ErrorOnDuplicate tests that duplicate keys within a section cause errors.
@@ -842,12 +711,11 @@ port = 5432`
 // TestDuplicateSection_Variations tests different patterns of duplicate sections.
 func TestDuplicateSection_Variations(t *testing.T) {
 	tests := []struct {
-		name string
-
+		name          string
 		data          string
-		duplicateLine int
 		expectedLine  int
 		sectionName   string
+		duplicateLine int
 	}{
 		{
 			name: "duplicate_immediately_after",
@@ -892,8 +760,11 @@ version = "1.0"`,
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := Parse(strings.NewReader(tt.data), Options{})
 			assert.ErrorIs(t, err, ErrDuplicateSection)
-			assert.ErrorContains(t, err, tt.sectionName)
-			assert.ErrorContains(t, err, "first defined at line")
+			assert.ErrorContains(t, err, fmt.Sprintf("section '%s' first defined at line %d", tt.sectionName, tt.expectedLine))
+
+			var parseErr *ParseError
+			assert.ErrorAs(t, err, &parseErr)
+			assert.Equal(t, tt.duplicateLine, parseErr.Line)
 		})
 	}
 }
@@ -901,8 +772,7 @@ version = "1.0"`,
 // TestDuplicateKey_Variations tests different patterns of duplicate keys.
 func TestDuplicateKey_Variations(t *testing.T) {
 	tests := []struct {
-		name string
-
+		name        string
 		data        string
 		expectedKey string
 		section     string
@@ -924,14 +794,6 @@ setting2 = "value2"
 setting1 = "duplicate"`,
 			expectedKey: "setting1",
 			section:     "config",
-		},
-		{
-			name: "exact_duplicate_key",
-			data: `[test]
-key = "value1"
-key = "value2"`,
-			expectedKey: "key",
-			section:     "test",
 		},
 	}
 
@@ -1050,7 +912,6 @@ max_size = 1000`
 func TestEdgeCases_EmptyButValid(t *testing.T) {
 	tests := []struct {
 		name string
-
 		data string
 	}{
 		{
@@ -1082,23 +943,6 @@ key = "value"`,
 			assert.NoError(t, err)
 		})
 	}
-}
-
-// TestParseError_Integration tests that duplicate errors are properly wrapped in ParseError.
-func TestParseError_DuplicateIntegration(t *testing.T) {
-	data := `[valid]
-key = "value"
-
-[valid]
-duplicate = "error"`
-
-	_, err := Parse(strings.NewReader(data), Options{})
-	assert.Error(t, err)
-
-	var parseErr *ParseError
-	assert.ErrorAs(t, err, &parseErr)
-	assert.Equal(t, 4, parseErr.Line) // Line where duplicate section occurs
-	assert.ErrorIs(t, parseErr.Err, ErrDuplicateSection)
 }
 
 // TestSecurityValidation tests security-related input validation using constants.
@@ -1152,6 +996,39 @@ func TestConstants(t *testing.T) {
 	assert.Equal(t, 0644, configFilePermissions)
 }
 
+// OpenGLConfig represents OpenGL configuration with mixed tag types
+type OpenGLConfig struct {
+	Version     string `config:"version"`
+	CoreProfile bool   // Automatic: graphics.opengl.coreprofile
+}
+
+// GraphicsConfig represents graphics configuration with nested OpenGL
+type GraphicsConfig struct {
+	Width  int          `config:"width"`
+	Height int          `config:"height"`
+	VSync  bool         // Automatic: graphics.vsync
+	OpenGL OpenGLConfig `config:"opengl"`
+}
+
+// ChannelsConfig represents audio channels configuration
+type ChannelsConfig struct {
+	MasterVolume float64 `config:"mastervolume"`
+	SFXVolume    float64 // Automatic: audio.channels.sfxvolume
+}
+
+// AudioConfig represents audio configuration with nested channels
+type AudioConfig struct {
+	SampleRate int            `config:"sample_rate"`
+	BufferSize int            // Automatic: audio.buffersize
+	Channels   ChannelsConfig // Automatic: uses "channels" subsection
+}
+
+// AppConfig represents application configuration
+type AppConfig struct {
+	Name  string // Automatic: app.name
+	Debug bool   `config:"app.debug"` // Explicit tag
+}
+
 // TestAutomaticFieldMapping tests that fields without config tags are automatically mapped
 func TestAutomaticFieldMapping_SimpleFields(t *testing.T) {
 	data := `name = "test"
@@ -1163,12 +1040,11 @@ timeout = 30
 host = "localhost"`
 
 	type Config struct {
-		Enabled bool   // Should map to root-level enabled
 		Name    string // Should map to root-level name
 		Port    int    // Should map to root-level port
+		Enabled bool   // Should map to root-level enabled
 		Timeout int    // Should map to root-level timeout
-
-		Host string `config:"database.host"` // Explicit tag for comparison
+		Host    string `config:"database.host"` // Explicit tag for comparison
 	}
 
 	var cfg Config
@@ -1209,8 +1085,8 @@ ttl = 3600`
 	}
 
 	type Config struct {
-		Cache    CacheConfig    // Should use "cache" as section
 		Database DatabaseConfig // Should use "database" as section
+		Cache    CacheConfig    // Should use "cache" as section
 	}
 
 	var cfg Config
@@ -1239,13 +1115,12 @@ debug = true
 connection_string = "postgres://localhost/db"`
 
 	type Config struct {
-		DBConn     string `config:"database.connection_string"` // Explicit tag
-		Debug      bool   `config:"server.debug"`               // Explicit tag
-		ServerName string `config:"server.name"`                // Explicit tag
+		ServerName string `config:"server.name"` // Explicit tag
+		Port       int    // Should map to global.port (not found, so zero value)
+		Debug      bool   `config:"server.debug"` // Explicit tag
+		ConnStr    string // Should map to global.connstr (not found, zero value)
 		ServerPort int    `config:"server.port"`                // Explicit tag
-
-		ConnStr string // Should map to global.connstr (not found, zero value)
-		Port    int    // Should map to global.port (not found, so zero value)
+		DBConn     string `config:"database.connection_string"` // Explicit tag
 	}
 
 	var cfg Config
@@ -1268,10 +1143,9 @@ func TestAutomaticFieldMapping_IgnoreTag(t *testing.T) {
 secret = "should-not-load"`
 
 	type Config struct {
-		Name string // Should map to root-level name
-		Port int    // Should map to root-level port (not found, zero value)
-
+		Name   string // Should map to root-level name
 		Secret string `config:"-"` // Should be ignored
+		Port   int    // Should map to root-level port (not found, zero value)
 	}
 
 	var cfg Config
@@ -1294,10 +1168,9 @@ anotherfield = 42
 mixedcase = true`
 
 	type Config struct {
-		AnotherField int    // Should map to root-level anotherfield
 		MyField      string // Should map to root-level myfield
-
-		MixedCase bool `config:"section.mixedcase"` // Explicit for comparison
+		AnotherField int    // Should map to root-level anotherfield
+		MixedCase    bool   `config:"section.mixedcase"` // Explicit for comparison
 	}
 
 	var cfg Config
@@ -1314,9 +1187,9 @@ mixedcase = true`
 // TestAutomaticFieldMapping_Marshal tests that automatic mapping works for marshalling too
 func TestAutomaticFieldMapping_Marshal(t *testing.T) {
 	type TestConfig struct {
-		Enabled bool
 		Name    string
 		Port    int
+		Enabled bool
 	}
 
 	cfg := TestConfig{
@@ -1334,31 +1207,6 @@ func TestAutomaticFieldMapping_Marshal(t *testing.T) {
 	assert.Equal(t, "test-server", config.sections[""]["name"].parsed)
 	assert.Equal(t, 9090, config.sections[""]["port"].parsed)
 	assert.True(t, config.sections[""]["enabled"].parsed.(bool))
-}
-
-// TestGenerateFieldTag tests the generateFieldTag helper function
-func TestGenerateFieldTag(t *testing.T) {
-	config := &Config{}
-
-	// Test simple field with no parent section (root level)
-	tag := config.generateFieldTag("Name", "", false)
-	assert.Equal(t, "name", tag)
-
-	// Test simple field with parent section
-	tag = config.generateFieldTag("Port", "server", false)
-	assert.Equal(t, "server.port", tag)
-
-	// Test struct field (should use field name as section)
-	tag = config.generateFieldTag("Database", "", true)
-	assert.Equal(t, "database", tag)
-
-	// Test struct field with parent (parent should be ignored for structs)
-	tag = config.generateFieldTag("Cache", "app", true)
-	assert.Equal(t, "cache", tag)
-
-	// Test field name case conversion
-	tag = config.generateFieldTag("MyLongFieldName", "section", false)
-	assert.Equal(t, "section.mylongfieldname", tag)
 }
 
 // ============================================================================
@@ -1383,22 +1231,20 @@ policy = "write-through"`
 	// Define 3-level nested structs
 	type CacheConfig struct {
 		Enabled bool   `config:"enabled"`
-		Policy  string `config:"policy"`
 		Size    int    `config:"size"`
+		Policy  string `config:"policy"`
 	}
 
 	type CPUConfig struct {
-		DebugMode bool `config:"debug_mode"`
-		Frequency int  `config:"frequency"`
-
-		Cache CacheConfig `config:"cache"`
+		Frequency int         `config:"frequency"`
+		DebugMode bool        `config:"debug_mode"`
+		Cache     CacheConfig `config:"cache"`
 	}
 
 	type SystemConfig struct {
-		CPUType    string `config:"cpu_type"`
-		MemorySize int    `config:"memory_size"`
-
-		CPU CPUConfig `config:"cpu"`
+		CPUType    string    `config:"cpu_type"`
+		MemorySize int       `config:"memory_size"`
+		CPU        CPUConfig `config:"cpu"`
 	}
 
 	type Config struct {
@@ -1460,34 +1306,32 @@ decimal = false`
 	// Define structs with automatic field mapping (no explicit config tags)
 	type FlagsConfig struct {
 		Carry     bool // Automatically maps to cpu.registers.flags.carry
-		Decimal   bool // Automatically maps to cpu.registers.flags.decimal
-		Interrupt bool // Automatically maps to cpu.registers.flags.interrupt
 		Zero      bool // Automatically maps to cpu.registers.flags.zero
+		Interrupt bool // Automatically maps to cpu.registers.flags.interrupt
+		Decimal   bool // Automatically maps to cpu.registers.flags.decimal
 	}
 
 	type RegistersConfig struct {
-		Accumulator int // Automatically maps to cpu.registers.accumulator
-		XIndex      int // Automatically maps to cpu.registers.x_index
-		YIndex      int // Automatically maps to cpu.registers.y_index
-
-		Flags FlagsConfig // Uses "flags" as subsection
+		Accumulator int         // Automatically maps to cpu.registers.accumulator
+		XIndex      int         // Automatically maps to cpu.registers.x_index
+		YIndex      int         // Automatically maps to cpu.registers.y_index
+		Flags       FlagsConfig // Uses "flags" as subsection
 	}
 
 	type CPUConfig struct {
-		Speed int    // Automatically maps to cpu.speed
-		Type  string // Automatically maps to cpu.type
-
+		Type      string          // Automatically maps to cpu.type
+		Speed     int             // Automatically maps to cpu.speed
 		Registers RegistersConfig // Uses "registers" as subsection
 	}
 
 	type SystemConfig struct {
-		Enabled bool   // Automatically maps to system.enabled
 		Name    string // Automatically maps to system.name
+		Enabled bool   // Automatically maps to system.enabled
 	}
 
 	type Config struct {
-		CPU    CPUConfig    // Uses "cpu" as section
 		System SystemConfig // Uses "system" as section
+		CPU    CPUConfig    // Uses "cpu" as section
 	}
 
 	var cfg Config
@@ -1541,17 +1385,15 @@ level = 2`
 	}
 
 	type OptimizationConfig struct {
-		DeadCode bool `config:"dead_code,default=true"`
-		Inline   bool `config:"inline,default=true"`
-		Level    int  `config:"level,default=1"`
-
+		Level       int         `config:"level,default=1"`
+		Inline      bool        `config:"inline,default=true"`
+		DeadCode    bool        `config:"dead_code,default=true"`
 		DebugConfig DebugConfig `config:"debug"`
 	}
 
 	type CompilerConfig struct {
-		OutputDir string `config:"output_dir,default=./build"`
-		Target    string `config:"target,default=generic"`
-
+		Target       string             `config:"target,default=generic"`
+		OutputDir    string             `config:"output_dir,default=./build"`
 		Optimization OptimizationConfig `config:"optimization"`
 	}
 
@@ -1592,18 +1434,18 @@ start = 0x0000
 size = 0x2000`
 
 	type PRGConfig struct {
-		Size  int `config:"size"`
 		Start int `config:"start"`
+		Size  int `config:"size"`
 	}
 
 	type CHRConfig struct {
-		Size  int `config:"size"`
 		Start int `config:"start"`
+		Size  int `config:"size"`
 	}
 
 	type RegionsConfig struct {
-		CHR CHRConfig `config:"chr"`
 		PRG PRGConfig `config:"prg"`
+		CHR CHRConfig `config:"chr"`
 	}
 
 	type MemoryConfig struct {
@@ -1611,8 +1453,7 @@ size = 0x2000`
 	}
 
 	type PlatformConfig struct {
-		Name string `config:"name"`
-
+		Name   string       `config:"name"`
 		Memory MemoryConfig `config:"memory"`
 	}
 
@@ -1637,20 +1478,18 @@ size = 0x2000`
 func TestDeepNesting_Marshal(t *testing.T) {
 	type CacheConfig struct {
 		Enabled bool   `config:"enabled"`
-		Policy  string `config:"policy"`
 		Size    int    `config:"size"`
+		Policy  string `config:"policy"`
 	}
 
 	type CPUConfig struct {
-		Frequency int `config:"frequency"`
-
-		Cache CacheConfig `config:"cache"`
+		Frequency int         `config:"frequency"`
+		Cache     CacheConfig `config:"cache"`
 	}
 
 	type SystemConfig struct {
-		Name string `config:"name"`
-
-		CPU CPUConfig `config:"cpu"`
+		Name string    `config:"name"`
+		CPU  CPUConfig `config:"cpu"`
 	}
 
 	type Config struct {
@@ -1718,11 +1557,11 @@ port = 5432
 level = "info"`
 
 	type Config struct {
-		Debug   bool    `config:"debug"`
 		Name    string  `config:"name"`
+		Version string  `config:"version"`
+		Debug   bool    `config:"debug"`
 		Port    int     `config:"port"`
 		Timeout float64 `config:"timeout"`
-		Version string  `config:"version"`
 
 		Database struct {
 			Host string `config:"host"`
@@ -1764,13 +1603,13 @@ width = 256
 height = 240`
 
 	type Config struct {
+		Title   string // Automatic mapping to root-level "title"
 		Enabled bool   // Automatic mapping to root-level "enabled"
 		MaxFPS  int    // Automatic mapping to root-level "maxfps" (lowercase conversion)
-		Title   string // Automatic mapping to root-level "title"
 
 		Graphics struct {
-			Height int // Automatic mapping to "graphics.height"
 			Width  int // Automatic mapping to "graphics.width"
+			Height int // Automatic mapping to "graphics.height"
 		} // Automatic mapping to "graphics" section
 	}
 
@@ -1794,8 +1633,8 @@ height = 240`
 func TestRootLevelKeysMarshal(t *testing.T) {
 	type Config struct {
 		AppName string `config:"app_name"`
-		Debug   bool   `config:"debug"`
 		Version string `config:"version"`
+		Debug   bool   `config:"debug"`
 
 		Server struct {
 			Host string `config:"host"`
@@ -1860,31 +1699,28 @@ func TestRootLevelKeysIntegration(t *testing.T) {
 
 // Define 4-level nested structs
 type fourLevelHeaderConfig struct {
+	Valid      bool `config:"valid"`
+	Trainer    bool `config:"trainer"`
 	Battery    bool `config:"battery"`
 	Fourscreen bool `config:"fourscreen"`
-	Trainer    bool `config:"trainer"`
-	Valid      bool `config:"valid"`
 }
 
 type fourLevelCartridgeConfig struct {
-	CHRBanks int `config:"chr_banks"`
-	Mapper   int `config:"mapper"`
-	PRGBanks int `config:"prg_banks"`
-
-	Header fourLevelHeaderConfig `config:"header"`
+	Mapper   int                   `config:"mapper"`
+	PRGBanks int                   `config:"prg_banks"`
+	CHRBanks int                   `config:"chr_banks"`
+	Header   fourLevelHeaderConfig `config:"header"`
 }
 
 type fourLevelConsoleConfig struct {
-	Region string `config:"region"`
-	Type   string `config:"type"`
-
+	Type      string                   `config:"type"`
+	Region    string                   `config:"region"`
 	Cartridge fourLevelCartridgeConfig `config:"cartridge"`
 }
 
 type fourLevelEmulatorConfig struct {
-	Name    string `config:"name"`
-	Version string `config:"version"`
-
+	Name    string                 `config:"name"`
+	Version string                 `config:"version"`
 	Console fourLevelConsoleConfig `config:"console"`
 }
 
@@ -1895,8 +1731,8 @@ type fourLevelConfig struct {
 // mixedTagsConfig represents configuration with mixed tagging approaches
 type mixedTagsConfig struct {
 	App      AppConfig      // Automatic: uses "app" section
-	Audio    AudioConfig    // Automatic: uses "audio" section
 	Graphics GraphicsConfig `config:"graphics"`
+	Audio    AudioConfig    // Automatic: uses "audio" section
 }
 
 type integrationDatabaseConfig struct {
@@ -1911,14 +1747,13 @@ type integrationCacheConfig struct {
 }
 
 type integrationConfig struct {
-	AppName        string  `config:"app_name"`
-	Debug          bool    `config:"debug"`
-	MaxConnections int     `config:"max_connections"`
-	Timeout        float64 `config:"timeout"`
-	Version        string  `config:"version"`
-
-	Cache    integrationCacheConfig    `config:"cache"`
-	Database integrationDatabaseConfig `config:"database"`
+	AppName        string                    `config:"app_name"`
+	Version        string                    `config:"version"`
+	Debug          bool                      `config:"debug"`
+	MaxConnections int                       `config:"max_connections"`
+	Timeout        float64                   `config:"timeout"`
+	Database       integrationDatabaseConfig `config:"database"`
+	Cache          integrationCacheConfig    `config:"cache"`
 }
 
 func getMixedTagsTestData() string {

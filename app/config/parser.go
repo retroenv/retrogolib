@@ -6,8 +6,6 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
-
-	"github.com/retroenv/retrogolib/set"
 )
 
 // parser handles parsing configuration data with structure tracking.
@@ -18,8 +16,7 @@ type parser struct {
 	currentSection string
 	line           int
 
-	itemLines map[string]int  // Track line numbers for sections and keys
-	seenItems set.Set[string] // Track seen sections and keys using composite keys
+	itemLines map[string]int // Line numbers of the sections and keys, by composite key
 }
 
 func newValue(raw string, parsed any, valueType ValueType) Value {
@@ -137,13 +134,11 @@ func (p *parser) parseSection(trimmed string, element *StructureElement) error {
 
 	normalizedSection := p.config.normalizeName(sectionName)
 	sectionKey := "section:" + normalizedSection
-	if p.seenItems.Contains(sectionKey) && !p.config.options.AllowRepeatedSections {
-		firstLine := p.itemLines[sectionKey]
+	if firstLine, seen := p.itemLines[sectionKey]; seen && !p.config.options.AllowRepeatedSections {
 		return fmt.Errorf("%w: section '%s' first defined at line %d", ErrDuplicateSection, sectionName, firstLine)
 	}
 
 	// Track this section using normalized name
-	p.seenItems.Add(sectionKey)
 	p.itemLines[sectionKey] = p.line
 
 	p.currentSection = normalizedSection
@@ -176,8 +171,7 @@ func (p *parser) parseKeyValue(line string, element *StructureElement) error {
 	}
 	// A name cannot contain a newline, so it is a safe separator.
 	keyItem := "key:" + sectionName + "\n" + normalizedKey
-	if p.seenItems.Contains(keyItem) {
-		firstLine := p.itemLines[keyItem]
+	if firstLine, seen := p.itemLines[keyItem]; seen {
 		if sectionName == "" {
 			return fmt.Errorf("%w: key '%s' at root level first defined at line %d", ErrDuplicateKey, key, firstLine)
 		}
@@ -185,7 +179,6 @@ func (p *parser) parseKeyValue(line string, element *StructureElement) error {
 	}
 
 	// Track this key using normalized name
-	p.seenItems.Add(keyItem)
 	p.itemLines[keyItem] = p.line
 
 	element.Key = normalizedKey

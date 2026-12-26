@@ -5,8 +5,6 @@ import (
 	"io"
 	"os"
 	"slices"
-
-	"github.com/retroenv/retrogolib/set"
 )
 
 const (
@@ -74,7 +72,6 @@ func parseConfig(data []byte, options Options) (*Config, error) {
 		data:           data,
 		config:         config,
 		currentSection: "",
-		seenItems:      set.New[string](),
 		itemLines:      make(map[string]int),
 	}
 

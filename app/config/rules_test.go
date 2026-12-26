@@ -104,3 +104,35 @@ func TestMarshalRawValueLoadsAgain(t *testing.T) {
 	}{Value: "x # y"}
 	assert.NoError(t, cfg.Marshal(&literal))
 }
+
+// The section name of a nested struct contains no tag options and no outer
+// spaces.
+func TestNestedStructTagSection(t *testing.T) {
+	type values struct {
+		Server struct {
+			Host string
+			Port int `config:"port"`
+			TLS  struct {
+				Level int
+			} `config:" tls , required"`
+		} `config:" server ,required"`
+		Cache struct {
+			Size int
+		} `config:" app.cache "`
+	}
+
+	data := "[server]\nhost = \"a\"\nport = 1\n\n[server.tls]\nlevel = 2\n\n[app.cache]\nsize = 3\n"
+	cfg := parseString(t, data, Options{})
+
+	var loaded values
+	assert.NoError(t, cfg.Unmarshal(&loaded))
+	assert.Equal(t, "a", loaded.Server.Host)
+	assert.Equal(t, 1, loaded.Server.Port)
+	assert.Equal(t, 2, loaded.Server.TLS.Level)
+	assert.Equal(t, 3, loaded.Cache.Size)
+
+	empty := parseString(t, "", Options{})
+	assert.NoError(t, empty.Marshal(loaded))
+	assert.Equal(t, "[app.cache]\nsize = 3\n\n[server]\nhost = \"a\"\nport = 1\n\n[server.tls]\nlevel = 2\n",
+		saveString(t, empty))
+}

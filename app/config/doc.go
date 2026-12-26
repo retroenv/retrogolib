@@ -146,7 +146,7 @@
 //	    Speed      int     `config:"emulation.speed,default=1789773"`
 //
 //	    BaseAddr   int     `config:"nes.base_address,default=0x8000"`
-//	    Required   string  `config:"required.field"`                    // No default, must be present
+//	    Required   string  `config:"required.field,required"`           // No default, must be present
 //	    Volume     float64 `config:"audio.volume,default=0.8"`
 //	}
 //
