@@ -10,8 +10,8 @@ const DefaultTimeFormat = "2006-01-02 15:04:05"
 
 // Config represents configuration for a logger.
 type Config struct {
-	// CallerInfo adds a ("source", "file:line") attribute to the output
-	// indicating the source code position of the log statement.
+	// CallerInfo records the source position of the log statement. The default
+	// console handler writes it as file:line before the message.
 	CallerInfo bool
 
 	// Level is the minimum enabled level. Its zero value is InfoLevel.

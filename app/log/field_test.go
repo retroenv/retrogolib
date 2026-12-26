@@ -1020,12 +1020,7 @@ func TestFormatHex(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			result := formatHex(tt.value)
-			if tt.name == "string fallback" {
-				// For non-integer types, just verify it starts with 0x
-				assert.True(t, strings.HasPrefix(result, "0x"))
-			} else {
-				assert.Equal(t, tt.expected, result)
-			}
+			assert.Equal(t, tt.expected, result)
 		})
 	}
 }

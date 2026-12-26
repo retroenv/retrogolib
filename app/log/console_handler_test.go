@@ -56,11 +56,9 @@ func TestConsoleHandlerSerializesChildWrites(t *testing.T) {
 	const records = 100
 	var wg sync.WaitGroup
 	for i := range records {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			logger.With("worker", i).Info("Running", "record", i)
-		}()
+		})
 	}
 	wg.Wait()
 

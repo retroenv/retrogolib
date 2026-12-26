@@ -188,7 +188,7 @@ func Hex(key string, val any) Field {
 //
 //	log.Type("addr_type", typedInstr.Addr) // "*nes.IndirectX"
 //	log.Type("value_type", value)          // "int"
-//	log.Type("handler_type", handler)      // "*http.Handler"
+//	log.Type("handler_type", handler)      // "*http.ServeMux"
 func Type(key string, val any) Field {
 	return slog.Any(key, lazyValue(func() slog.Value {
 		typ := reflect.TypeOf(val)
