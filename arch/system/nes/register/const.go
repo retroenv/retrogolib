@@ -46,3 +46,15 @@ const (
 
 	OAM_DMA = 0x4014
 )
+
+// The PPU registers repeat every eight bytes through $3FFF on the CPU bus.
+// See https://www.nesdev.org/wiki/PPU_registers.
+const ppuMirrorEnd = 0x4000
+
+// Canonical maps each PPU mirror to its register. It does not change other addresses.
+func Canonical(addr uint16) uint16 {
+	if addr >= PPU_CTRL && addr < ppuMirrorEnd {
+		return PPU_CTRL + (addr & 7)
+	}
+	return addr
+}

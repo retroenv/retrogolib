@@ -60,3 +60,16 @@ func TestRegisterRanges(t *testing.T) {
 	assert.True(t, PPU_DATA < APU_PL1_VOL)
 	assert.True(t, PPU_CTRL < JOYPAD1)
 }
+
+func TestCanonical(t *testing.T) {
+	t.Parallel()
+
+	for address := uint16(0x2000); address < 0x4000; address++ {
+		offset := address % 8
+		assert.Equal(t, 0x2000+offset, Canonical(address))
+	}
+
+	for _, address := range []uint16{0, 0x1fff, 0x4000, 0x4017, 0xffff} {
+		assert.Equal(t, address, Canonical(address))
+	}
+}
