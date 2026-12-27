@@ -52,6 +52,7 @@ import "github.com/retroenv/retrogolib/arch/cpu/cpu6502"
     │     ├─ cartridge             .nes header inspection, ROM loading and saving
     │     ├─ cheat                 Game Genie and hexadecimal cheat codes
     │     ├─ codedatalog           Raw FCEUX NES code/data logs
+    │     ├─ controller            NES button names and masks
     │     ├─ parameter             assembler-compatible instruction parameter formatting
     │     └─ register              NES memory-register constants
     ├─ assert                      test assertion helpers
