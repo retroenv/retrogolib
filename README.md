@@ -50,6 +50,7 @@ import "github.com/retroenv/retrogolib/arch/cpu/cpu6502"
     │  │  └─ z80                   Zilog Z80 emulator, including prefixed and undocumented opcodes
     │  └─ system/nes               Nintendo Entertainment System support
     │     ├─ cartridge             .nes header inspection, ROM loading and saving
+    │     ├─ cheat                 Game Genie and hexadecimal cheat codes
     │     ├─ codedatalog           Raw FCEUX NES code/data logs
     │     ├─ parameter             assembler-compatible instruction parameter formatting
     │     └─ register              NES memory-register constants
