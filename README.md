@@ -48,6 +48,7 @@ import "github.com/retroenv/retrogolib/arch/cpu/cpu6502"
     │  │  ├─ cpu6502               MOS 6502-family emulator, including NMOS and 65C02 variants
     │  │  ├─ x86                   Intel x86 instruction definitions from 8086 through 80486
     │  │  └─ z80                   Zilog Z80 emulator, including prefixed and undocumented opcodes
+    │  ├─ memory                   number and address parsing, dumps and sample comparison
     │  └─ system/nes               Nintendo Entertainment System support
     │     ├─ cartridge             .nes header inspection, ROM loading and saving
     │     ├─ cheat                 Game Genie and hexadecimal cheat codes
