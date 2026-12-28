@@ -54,6 +54,7 @@ import "github.com/retroenv/retrogolib/arch/cpu/cpu6502"
     │     ├─ codedatalog           Raw FCEUX NES code/data logs
     │     ├─ controller            NES button names and masks
     │     ├─ parameter             assembler-compatible instruction parameter formatting
+    │     ├─ ppu                   visible nametables and tile pixels
     │     └─ register              NES memory-register constants
     ├─ assert                      test assertion helpers
     ├─ cli                         subcommands, aliases, global flags, and positional arguments
