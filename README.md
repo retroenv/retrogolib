@@ -53,6 +53,7 @@ import "github.com/retroenv/retrogolib/arch/cpu/cpu6502"
     │     ├─ cheat                 Game Genie and hexadecimal cheat codes
     │     ├─ codedatalog           Raw FCEUX NES code/data logs
     │     ├─ controller            NES button names and masks
+    │     ├─ fds                   Famicom Disk System image detection
     │     ├─ parameter             assembler-compatible instruction parameter formatting
     │     ├─ ppu                   visible nametables and tile pixels
     │     └─ register              NES memory-register constants
