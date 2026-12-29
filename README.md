@@ -60,7 +60,8 @@ import "github.com/retroenv/retrogolib/arch/cpu/cpu6502"
     │     └─ register              NES memory-register constants
     ├─ assert                      test assertion helpers
     ├─ cli                         subcommands, aliases, global flags, and positional arguments
-    │  └─ shell                    interactive commands, completion and history
+    │  ├─ shell                    interactive commands, completion and history
+    │  └─ terminal                 binary streams, confirmation, progress and safe text output
     ├─ format                      data formats that do not depend on a specific system
     │  ├─ fattime                  dates and times of FAT directory entries
     │  ├─ rbf                      Quartus raw binary files for Cyclone II and Cyclone IV E FPGAs
