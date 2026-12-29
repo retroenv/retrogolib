@@ -18,7 +18,9 @@ func TestPromptListAndGet(t *testing.T) {
 	}, func(_ context.Context, args map[string]string) (*PromptResult, error) {
 		return &PromptResult{
 			Description: "Greeting prompt.",
-			Messages:    []PromptMessage{{Role: "user", Content: Text("Hello, " + args["name"] + "!")}},
+			Messages: []PromptMessage{
+				{Role: "user", Content: Text("Hello, " + args["name"] + "!")},
+			},
 		}, nil
 	}))
 
@@ -43,8 +45,10 @@ func TestPromptListAndGet(t *testing.T) {
 func TestPromptMissingRequiredArgument(t *testing.T) {
 	s := newTestServer(t)
 	assert.NoError(t, s.AddPrompt(Prompt{
-		Name:      "greet",
-		Arguments: []PromptArgument{{Name: "name", Required: true}},
+		Name: "greet",
+		Arguments: []PromptArgument{
+			{Name: "name", Required: true},
+		},
 	}, promptHandler))
 
 	input := request(`1`, methodPromptsGet, metaParams(`"name":"greet","arguments":{}`))

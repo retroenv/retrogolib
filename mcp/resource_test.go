@@ -20,7 +20,9 @@ func TestResourceListAndRead(t *testing.T) {
 		Name:     "config",
 		MimeType: "application/json",
 	}, func(_ context.Context, uri string) ([]ResourceContents, error) {
-		return []ResourceContents{{URI: uri, MimeType: "application/json", Text: `{"a":1}`}}, nil
+		return []ResourceContents{
+			{URI: uri, MimeType: "application/json", Text: `{"a":1}`},
+		}, nil
 	}))
 
 	input := request(`1`, methodResourcesList, metaParams(""))

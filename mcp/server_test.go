@@ -158,11 +158,15 @@ func echoHandler(_ context.Context, req ToolRequest) (*ToolResult, error) {
 }
 
 func readHandler(_ context.Context, uri string) ([]ResourceContents, error) {
-	return []ResourceContents{{URI: uri, MimeType: "text/plain", Text: "data"}}, nil
+	return []ResourceContents{
+		{URI: uri, MimeType: "text/plain", Text: "data"},
+	}, nil
 }
 
 func promptHandler(_ context.Context, _ map[string]string) (*PromptResult, error) {
-	return &PromptResult{Messages: []PromptMessage{{Role: "user", Content: Text("hi")}}}, nil
+	return &PromptResult{Messages: []PromptMessage{
+		{Role: "user", Content: Text("hi")},
+	}}, nil
 }
 
 func TestToolCallSuccess(t *testing.T) {

@@ -1,5 +1,5 @@
-GOLANGCI_VERSION = v2.15.0
-RETROGOLINT_VERSION = v1.0.14
+GOLANGCI_VERSION = v2.16.0
+RETROGOLINT_VERSION = v1.1.1
 TEST_TIMEOUT ?= 60s
 
 help: ## show help, shown by default if no target is specified

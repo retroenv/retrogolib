@@ -164,7 +164,9 @@ func TestDiffAddressType(t *testing.T) {
 	changes, count, err := Diff(cpuAddress(0xfffe), []byte{1, 2}, []byte{1, 3}, 1)
 	assert.NoError(t, err)
 	assert.Equal(t, 1, count)
-	assert.Equal(t, []Change[cpuAddress]{{Address: 0xffff, After: 3, Before: 2}}, changes)
+	assert.Equal(t, []Change[cpuAddress]{
+		{Address: 0xffff, After: 3, Before: 2},
+	}, changes)
 
 	_, _, err = Diff(cpuAddress(0xffff), []byte{1, 2}, []byte{1, 3}, 1)
 	assert.ErrorContains(t, err, "address space")

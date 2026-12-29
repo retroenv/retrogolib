@@ -6,33 +6,52 @@ import (
 	"github.com/retroenv/retrogolib/assert"
 )
 
+// busCycleAccessCases covers dummy reads and both read-modify-write writes.
+var busCycleAccessCases = []struct {
+	name    string
+	program []byte
+	want    []BusCycle
+}{
+	{"store", []byte{0x8d, 0x11, 0x40}, []BusCycle{
+		{Address: 0x8000},
+		{Address: 0x8001},
+		{Address: 0x8002},
+		{Address: 0x4011, Value: 0x42, Write: true},
+	}},
+	{"indexed store", []byte{0x9d, 0xff, 0x40}, []BusCycle{
+		{Address: 0x8000},
+		{Address: 0x8001},
+		{Address: 0x8002},
+		{Address: 0x4000},
+		{Address: 0x4100, Value: 0x42, Write: true},
+	}},
+	{"indexed load", []byte{0xbd, 0xff, 0x40}, []BusCycle{
+		{Address: 0x8000},
+		{Address: 0x8001},
+		{Address: 0x8002},
+		{Address: 0x4000},
+		{Address: 0x4100},
+	}},
+	{"increment", []byte{0xee, 0x11, 0x40}, []BusCycle{
+		{Address: 0x8000},
+		{Address: 0x8001},
+		{Address: 0x8002},
+		{Address: 0x4011},
+		{Address: 0x4011, Value: 0x23, Write: true},
+		{Address: 0x4011, Value: 0x24, Write: true},
+	}},
+	{"unofficial shift and OR", []byte{0x0f, 0x11, 0x40}, []BusCycle{
+		{Address: 0x8000},
+		{Address: 0x8001},
+		{Address: 0x8002},
+		{Address: 0x4011},
+		{Address: 0x4011, Value: 0x23, Write: true},
+		{Address: 0x4011, Value: 0x46, Write: true},
+	}},
+}
+
 func TestBusCycleAccesses(t *testing.T) {
-	// Addressing modes must issue their dummy reads and both RMW writes.
-	tests := []struct {
-		name    string
-		program []byte
-		want    []BusCycle
-	}{
-		{"store", []byte{0x8d, 0x11, 0x40}, []BusCycle{
-			{Address: 0x8000}, {Address: 0x8001}, {Address: 0x8002}, {Address: 0x4011, Value: 0x42, Write: true},
-		}},
-		{"indexed store", []byte{0x9d, 0xff, 0x40}, []BusCycle{
-			{Address: 0x8000}, {Address: 0x8001}, {Address: 0x8002}, {Address: 0x4000},
-			{Address: 0x4100, Value: 0x42, Write: true},
-		}},
-		{"indexed load", []byte{0xbd, 0xff, 0x40}, []BusCycle{
-			{Address: 0x8000}, {Address: 0x8001}, {Address: 0x8002}, {Address: 0x4000}, {Address: 0x4100},
-		}},
-		{"increment", []byte{0xee, 0x11, 0x40}, []BusCycle{
-			{Address: 0x8000}, {Address: 0x8001}, {Address: 0x8002}, {Address: 0x4011},
-			{Address: 0x4011, Value: 0x23, Write: true}, {Address: 0x4011, Value: 0x24, Write: true},
-		}},
-		{"unofficial shift and OR", []byte{0x0f, 0x11, 0x40}, []BusCycle{
-			{Address: 0x8000}, {Address: 0x8001}, {Address: 0x8002}, {Address: 0x4011},
-			{Address: 0x4011, Value: 0x23, Write: true}, {Address: 0x4011, Value: 0x46, Write: true},
-		}},
-	}
-	for _, test := range tests {
+	for _, test := range busCycleAccessCases {
 		t.Run(test.name, func(t *testing.T) {
 			mem := &ssSparseMemory{data: map[uint16]byte{0x4011: 0x23}}
 			for index, value := range test.program {

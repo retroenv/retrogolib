@@ -16,7 +16,10 @@ func TestCaseSensitiveNames(t *testing.T) {
 	cfg, err := Parse(strings.NewReader(input), Options{CaseSensitive: true})
 	assert.NoError(t, err)
 	entries := slices.Collect(cfg.Entries())
-	assert.Equal(t, []SectionInfo{{Name: "Video", Line: 1}, {Name: "video", Line: 4}}, slices.Collect(cfg.Sections()))
+	assert.Equal(t, []SectionInfo{
+		{Name: "Video", Line: 1},
+		{Name: "video", Line: 4},
+	}, slices.Collect(cfg.Sections()))
 	assert.Equal(t, "Port", entries[0].Key)
 	assert.Equal(t, "port", entries[1].Key)
 	assert.Equal(t, "video", entries[2].Section)
