@@ -1,6 +1,9 @@
 version: "2"
 run:
   modules-download-mode: readonly
+  build-tags: # include the test files that the default build excludes
+    - manualtest
+    - sdlintegration
 
 linters:
   enable:
