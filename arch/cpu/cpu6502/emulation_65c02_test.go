@@ -607,33 +607,6 @@ func Test65C02NewInstructionOpcodes(t *testing.T) {
 	}
 }
 
-// Test65C02VerifyOpcodes ensures bidirectional opcode mapping for 65C02 table.
-func Test65C02VerifyOpcodes(t *testing.T) {
-	t.Parallel()
-
-	for b, op := range Opcodes65C02 {
-		ins := op.Instruction
-		if ins == nil {
-			continue
-		}
-		// Skip NOP variants used for replaced unofficial opcodes
-		if ins == Nop65C02Inst {
-			continue
-		}
-		// Skip the official NOP at 0xEA
-		if ins == NopInst {
-			continue
-		}
-
-		info, ok := ins.Addressing[op.Addressing]
-		if !ok {
-			continue // Some instructions share handlers but have different addressing maps
-		}
-		assert.Equal(t, b, info.Opcode,
-			"Opcode mismatch for instruction %s with addressing %d at position 0x%02X", ins.Name, op.Addressing, b)
-	}
-}
-
 func cpuTestSetup65C02(t *testing.T) *CPU {
 	t.Helper()
 	memory, err := NewMemory(&testMemory{})

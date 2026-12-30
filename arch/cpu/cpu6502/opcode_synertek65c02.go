@@ -29,6 +29,18 @@ var OpcodesRockwell65C02 = func() [256]Opcode {
 	return table
 }()
 
+// NopSynertekInst is the NOP that the Synertek 65C02 executes for the opcodes of
+// the Rockwell bit instructions. The other 65C02 variants execute these opcodes
+// as RMB, SMB, BBR, and BBS. Thus the reverse mapping is not in Nop65C02Inst.
+var NopSynertekInst = &Instruction{
+	Name: NopName,
+	Addressing: map[AddressingMode]OpcodeInfo{
+		ZeroPageAddressing:         {Opcode: 0x07, Size: 2},
+		ZeroPageRelativeAddressing: {Opcode: 0x0f, Size: 3},
+	},
+	NoParamFunc: nop,
+}
+
 // OpcodesSynertek65C02 is the opcode table for the Synertek 65C02 variant.
 // Identical to OpcodesRockwell65C02 except that the 32 Rockwell
 // bit-manipulation opcodes are replaced with size-matched NOPs.
@@ -40,7 +52,7 @@ var OpcodesSynertek65C02 = func() [256]Opcode {
 	for _, op := range []uint8{0x07, 0x17, 0x27, 0x37, 0x47, 0x57, 0x67, 0x77,
 		0x87, 0x97, 0xa7, 0xb7, 0xc7, 0xd7, 0xe7, 0xf7} {
 		table[op] = Opcode{
-			Instruction: Nop65C02Inst,
+			Instruction: NopSynertekInst,
 			Addressing:  ZeroPageAddressing,
 			Timing:      3,
 		}
@@ -51,7 +63,7 @@ var OpcodesSynertek65C02 = func() [256]Opcode {
 	for _, op := range []uint8{0x0f, 0x1f, 0x2f, 0x3f, 0x4f, 0x5f, 0x6f, 0x7f,
 		0x8f, 0x9f, 0xaf, 0xbf, 0xcf, 0xdf, 0xef, 0xff} {
 		table[op] = Opcode{
-			Instruction: Nop65C02Inst,
+			Instruction: NopSynertekInst,
 			Addressing:  ZeroPageRelativeAddressing,
 			Timing:      3,
 		}

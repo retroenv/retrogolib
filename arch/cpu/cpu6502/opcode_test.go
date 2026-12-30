@@ -81,29 +81,38 @@ func TestOpcodeSizeMatchesOpcodeInfo(t *testing.T) {
 	}
 }
 
-// TestVerifyOpcodes ensures bidirectional opcode mapping consistency.
-// Every opcode in the lookup table (Opcodes[X] -> Instruction) must have
-// a reverse mapping in the instruction's Addressing map (Instruction -> X).
-// This enables disassembly and code generation tools.
+// TestVerifyOpcodes ensures bidirectional opcode mapping consistency for all
+// opcode tables. Every table entry (table[X] -> Instruction) must resolve
+// through the instruction's Addressing map. The resolved opcode is X, or an
+// opcode of the same table with the same mnemonic, addressing mode, and size,
+// for instructions such as NOP and KIL that have more than one opcode for one
+// mode. This enables disassembly and code generation tools.
 func TestVerifyOpcodes(t *testing.T) {
 	t.Parallel()
 
-	for b, op := range Opcodes {
-		ins := op.Instruction
-		if ins == nil {
-			continue
-		}
-		if ins.Unofficial && ins.Name == NopInst.Name {
-			// Unofficial NOPs share opcodes with different addressing modes
-			continue
-		}
-		if ins.Name == KilName {
-			// KIL/JAM instructions share the same addressing mode across multiple opcodes
-			continue
-		}
+	tables := map[string]*[256]Opcode{
+		"NMOS":     &Opcodes,
+		"WDC":      &Opcodes65C02,
+		"Rockwell": &OpcodesRockwell65C02,
+		"Synertek": &OpcodesSynertek65C02,
+	}
 
-		info := ins.Addressing[op.Addressing]
-		assert.Equal(t, b, info.Opcode, "Opcode mismatch for instruction %s with addressing %d", ins.Name, op.Addressing)
+	for name, table := range tables {
+		for b, op := range table {
+			ins := op.Instruction
+			if ins == nil {
+				continue
+			}
+
+			info, ok := ins.Addressing[op.Addressing]
+			assert.True(t, ok, "%s 0x%02X: %s has no opcode for addressing %d", name, b, ins.Name, op.Addressing)
+
+			resolved := table[info.Opcode]
+			assert.NotNil(t, resolved.Instruction, "%s 0x%02X resolves to an empty opcode", name, b)
+			assert.Equal(t, ins.Name, resolved.Instruction.Name, "%s 0x%02X resolves to 0x%02X", name, b, info.Opcode)
+			assert.Equal(t, op.Addressing, resolved.Addressing, "%s 0x%02X resolves to 0x%02X", name, b, info.Opcode)
+			assert.Equal(t, addressingModeSize(op.Addressing), int(info.Size), "%s 0x%02X size", name, b)
+		}
 	}
 }
 

@@ -2,12 +2,18 @@
 
 package cpu6502
 
-// Nop65C02Inst is a NOP instruction used in the 65C02 opcode table for slots that
-// were undocumented instructions on the NMOS 6502.
+// Nop65C02Inst is a NOP instruction used in the 65C02 opcode tables for slots that
+// were undocumented instructions on the NMOS 6502. More than one opcode has
+// each addressing mode. The reverse mapping gives one opcode for each mode
+// that has the same size and the NOP function on all 65C02 variants.
 var Nop65C02Inst = &Instruction{
 	Name: NopName,
 	Addressing: map[AddressingMode]OpcodeInfo{
-		ImpliedAddressing: {Opcode: 0xea, Size: 1},
+		ImpliedAddressing:   {Opcode: 0xea, Size: 1},
+		ImmediateAddressing: {Opcode: 0x02, Size: 2},
+		ZeroPageAddressing:  {Opcode: 0x44, Size: 2},
+		ZeroPageXAddressing: {Opcode: 0x54, Size: 2},
+		AbsoluteAddressing:  {Opcode: 0xdc, Size: 3},
 	},
 	NoParamFunc: nop,
 }
