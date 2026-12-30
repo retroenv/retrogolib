@@ -29,16 +29,35 @@ const (
 	// Uses the Motorola 6809E processor.
 	CoCo System = "coco"
 
+	// CPM represents the CP/M operating system.
+	CPM System = "cpm"
+
 	// DOS represents MS-DOS and compatible systems.
 	DOS System = "dos"
 
-	// GameBoy represents the Nintendo Game Boy handheld system.
-	// Includes original Game Boy, Game Boy Pocket, and Game Boy Color compatibility.
+	// GameBoy represents the original Nintendo Game Boy and Game Boy Pocket handheld systems.
+	// Use GameBoyColor for software that requires Game Boy Color hardware.
 	GameBoy System = "gameboy"
+
+	// GameBoyColor represents the Nintendo Game Boy Color system.
+	// The short identifier "gbc" is the established profile name in dependent tools.
+	GameBoyColor System = "gbc"
 
 	// Generic represents a generic system without specific hardware quirks.
 	// Can be used for any CPU architecture when no system-specific behavior is needed.
 	Generic System = "generic"
+
+	// Genesis represents the Sega Genesis and Mega Drive systems.
+	// Uses the Motorola 68000 processor with a Z80 sound coprocessor.
+	Genesis System = "genesis"
+
+	// Intellivision represents the Mattel Intellivision game console.
+	// It uses the General Instrument CP1610 processor.
+	Intellivision System = "intellivision"
+
+	// MasterSystem represents the Sega Master System.
+	// Uses the Zilog Z80 processor.
+	MasterSystem System = "sms"
 
 	// NES represents the Nintendo Entertainment System (Famicom).
 	NES System = "nes"
@@ -62,9 +81,14 @@ var allSupportedSystems = []System{
 	Atari2600,
 	CHIP8System,
 	CoCo,
+	CPM,
 	DOS,
 	GameBoy,
+	GameBoyColor,
 	Generic,
+	Genesis,
+	Intellivision,
+	MasterSystem,
 	NES,
 	SNES,
 	Vectrex,
