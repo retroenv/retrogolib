@@ -5,8 +5,29 @@ import (
 	"sync"
 )
 
-// CPUState represents complete Chip-8 VM state for save/load and debugging.
-type CPUState struct {
+const (
+	displayHeight = 32
+	displayWidth  = 64
+
+	flagRegister          = 0xF // VF receives the carry, borrow, shift, and collision flags
+	initialProgramCounter = 0x200
+	opcodeSize            = 2 // Bytes per opcode
+)
+
+// KeyWait is the state of an FX0A instruction that waits for a key.
+type KeyWait struct {
+	// Active reports that an FX0A instruction waits for a key press and release.
+	Active bool
+	// Pressed reports that a key press is latched and its release is awaited.
+	Pressed bool
+	// Key is the latched key.
+	Key uint8
+	// Register is the destination register for the key.
+	Register uint8
+}
+
+// State represents complete Chip-8 VM state for save/load and debugging.
+type State struct {
 	Memory       [4096]byte                         // Full 4KB memory
 	V            [16]byte                           // General-purpose registers V0-VF
 	Stack        [16]uint16                         // Call stack
@@ -18,14 +39,17 @@ type CPUState struct {
 	DelayTimer   byte                               // Delay timer value
 	SoundTimer   byte                               // Sound timer value
 	RedrawScreen bool                               // Screen redraw flag
+
+	KeyWait       KeyWait // Pending FX0A key wait
+	DrewThisFrame bool    // A sprite was drawn since the last 60 Hz tick
 }
 
-// CPU represents a thread-safe Chip-8 virtual machine with full instruction set emulation.
+// CPU represents a CHIP-8 virtual machine with serialized execution and snapshots.
 type CPU struct {
 	// Memory and registers
 	Memory [4096]byte // 4KB memory ($000-$FFF)
 	V      [16]byte   // 16 general-purpose registers (V0-VF, VF used as flag)
-	I      uint16     // Index register (12-bit address pointer)
+	I      uint16     // Index register
 	PC     uint16     // Program counter
 
 	// Stack for subroutine calls
@@ -37,29 +61,25 @@ type CPU struct {
 	SoundTimer byte // Sound timer (beep when non-zero)
 
 	// Input
-	Key [16]bool // Hexadecimal keypad state (0-F)
+	Key [16]bool // Hexadecimal keypad state (0-F). Use SetKey while another goroutine calls Step.
 
 	// Display
 	Display      [displayWidth * displayHeight]byte // 64x32 monochrome display
 	RedrawScreen bool                               // Set when screen needs redraw
 
-	mu sync.RWMutex // Thread-safe access protection
+	quirks        Quirks
+	keyWait       KeyWait
+	drewThisFrame bool
+	mu            sync.RWMutex // Thread-safe access protection
 }
 
-const (
-	displayHeight         = 32
-	displayWidth          = 64
-	initialProgramCounter = 0x200
-)
-
 // New creates a new CPU.
-func New() *CPU {
+func New(optionList ...Option) *CPU {
+	opts := newOptions(optionList...)
 	c := &CPU{
-		PC: initialProgramCounter,
+		quirks: opts.quirks,
 	}
-
-	// Load fontset into memory
-	copy(c.Memory[:], fontSet[:])
+	c.Reset()
 
 	return c
 }
@@ -73,24 +93,39 @@ func (c *CPU) Step() error {
 		return fmt.Errorf("%w: PC=0x%03X", ErrMemoryOutOfBounds, c.PC)
 	}
 
-	w := uint16(c.Memory[c.PC])<<8 | uint16(c.Memory[c.PC+1])
-	idx := byte(w >> 12)
-	opcodes := Opcodes[idx]
+	word := uint16(c.Memory[c.PC])<<8 | uint16(c.Memory[c.PC+1])
 
-	for _, opcode := range opcodes {
-		if opcode.Info.Mask&w == opcode.Info.Value {
-			return opcode.Instruction.Emulation(c, w)
+	for _, opcode := range Opcodes[word>>12] {
+		if word&opcode.Info.Mask == opcode.Info.Value {
+			return opcode.Instruction.Emulation(c, word)
 		}
 	}
 
-	return fmt.Errorf("unknown opcode: %04X", w)
+	return fmt.Errorf("%w: %04X", ErrUnknownOpcode, word)
 }
 
-// UpdateTimers decrements the delay and sound timers.
+// SetKey sets the state of a key of the hexadecimal keypad. It is safe to call
+// SetKey while another goroutine calls Step. It returns ErrKeyIndexOutOfBounds
+// for a key above 0xF.
+func (c *CPU) SetKey(key uint8, pressed bool) error {
+	if int(key) >= len(c.Key) {
+		return fmt.Errorf("%w: 0x%X", ErrKeyIndexOutOfBounds, key)
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.Key[key] = pressed
+
+	return nil
+}
+
+// UpdateTimers advances the 60 Hz timer and display cadence by one tick.
 func (c *CPU) UpdateTimers() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
+	c.drewThisFrame = false
 	if c.DelayTimer > 0 {
 		c.DelayTimer--
 	}
@@ -100,90 +135,65 @@ func (c *CPU) UpdateTimers() {
 	}
 }
 
-// Reset resets the CPU to its initial state.
+// Reset resets the CPU to its initial state. It clears the program memory and
+// keeps the quirks.
 func (c *CPU) Reset() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	c.PC = initialProgramCounter
-	c.SP = 0
-	c.I = 0
-	c.DelayTimer = 0
-	c.SoundTimer = 0
-	c.RedrawScreen = false
-
-	// Clear registers
-	for i := range c.V {
-		c.V[i] = 0
+	state := State{
+		PC: initialProgramCounter,
 	}
+	copy(state.Memory[:], fontSet[:])
 
-	// Clear memory (except font data)
-	for i := len(fontSet); i < len(c.Memory); i++ {
-		c.Memory[i] = 0
-	}
-
-	// Clear display
-	for i := range c.Display {
-		c.Display[i] = 0
-	}
-
-	// Clear stack
-	for i := range c.Stack {
-		c.Stack[i] = 0
-	}
-
-	// Clear keys
-	for i := range c.Key {
-		c.Key[i] = false
-	}
+	c.SetState(state)
 }
 
-// GetState returns a copy of the CPU state for safe access.
-func (c *CPU) GetState() CPUState {
+// State returns a copy of the CPU state for safe access.
+func (c *CPU) State() State {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
-	var state CPUState
-	copy(state.Memory[:], c.Memory[:])
-	copy(state.V[:], c.V[:])
-	copy(state.Stack[:], c.Stack[:])
-	copy(state.Display[:], c.Display[:])
-	copy(state.Key[:], c.Key[:])
+	return State{
+		Memory:       c.Memory,
+		V:            c.V,
+		Stack:        c.Stack,
+		Display:      c.Display,
+		Key:          c.Key,
+		I:            c.I,
+		PC:           c.PC,
+		SP:           c.SP,
+		DelayTimer:   c.DelayTimer,
+		SoundTimer:   c.SoundTimer,
+		RedrawScreen: c.RedrawScreen,
 
-	state.I = c.I
-	state.PC = c.PC
-	state.SP = c.SP
-	state.DelayTimer = c.DelayTimer
-	state.SoundTimer = c.SoundTimer
-	state.RedrawScreen = c.RedrawScreen
-
-	return state
+		KeyWait:       c.keyWait,
+		DrewThisFrame: c.drewThisFrame,
+	}
 }
 
 // SetState sets the CPU state from a snapshot.
-func (c *CPU) SetState(state CPUState) {
+func (c *CPU) SetState(state State) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	copy(c.Memory[:], state.Memory[:])
-	copy(c.V[:], state.V[:])
-	copy(c.Stack[:], state.Stack[:])
-	copy(c.Display[:], state.Display[:])
-	copy(c.Key[:], state.Key[:])
-
+	c.Memory = state.Memory
+	c.V = state.V
+	c.Stack = state.Stack
+	c.Display = state.Display
+	c.Key = state.Key
 	c.I = state.I
 	c.PC = state.PC
 	c.SP = state.SP
 	c.DelayTimer = state.DelayTimer
 	c.SoundTimer = state.SoundTimer
 	c.RedrawScreen = state.RedrawScreen
+
+	c.keyWait = state.KeyWait
+	c.drewThisFrame = state.DrewThisFrame
 }
 
 // updatePC increments the program counter to the next instruction and optionally skips the following instruction.
 func (c *CPU) updatePC(skipInstruction bool) {
+	c.PC += opcodeSize
 	if skipInstruction {
-		c.PC += 4
-	} else {
-		c.PC += 2
+		c.PC += opcodeSize
 	}
 }

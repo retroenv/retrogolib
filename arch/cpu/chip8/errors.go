@@ -9,6 +9,12 @@ var (
 	ErrMemoryOutOfBounds    = errors.New("memory access out of bounds")
 	ErrStackOverflow        = errors.New("stack overflow")
 	ErrStackUnderflow       = errors.New("stack underflow")
-	ErrDisplayOutOfBounds   = errors.New("display index out of bounds")
 	ErrFontIndexOutOfBounds = errors.New("font index out of bounds")
+	ErrUnknownOpcode        = errors.New("unknown opcode")
 )
+
+// ErrDisplayOutOfBounds is not returned by a function of this package.
+//
+// Deprecated: The sprite drawing clips or wraps each pixel, thus no display
+// index is out of bounds.
+var ErrDisplayOutOfBounds = errors.New("display index out of bounds")

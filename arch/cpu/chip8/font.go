@@ -1,7 +1,10 @@
 package chip8
 
+// fontGlyphSize is the number of bytes per glyph. Each byte is one row.
+const fontGlyphSize = 5
+
 // fontSet for CHIP-8 characters (0-F)
-var fontSet = [80]byte{
+var fontSet = [16 * fontGlyphSize]byte{
 	0xF0, 0x90, 0x90, 0x90, 0xF0, // 0
 	0x20, 0x60, 0x20, 0x20, 0x70, // 1
 	0xF0, 0x10, 0xF0, 0x80, 0xF0, // 2

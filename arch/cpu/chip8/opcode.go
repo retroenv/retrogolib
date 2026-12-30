@@ -1,11 +1,12 @@
 package chip8
 
+// Opcode connects the encoding of an opcode to its instruction.
 type Opcode struct {
-	Info        OpcodeInfo
+	Info        OpcodeInfo   // Value and mask of the opcode
 	Instruction *Instruction // CPU instruction
 }
 
-// OpcodeInfo contains the opcode and timing info for an instruction addressing mode.
+// OpcodeInfo contains the value and the mask that identify an opcode.
 type OpcodeInfo struct {
 	Value uint16 // Opcode value
 	Mask  uint16 // Mask to apply to opcode before comparing
@@ -81,6 +82,7 @@ var Opcodes = [16][]Opcode{
 	},
 }
 
+// The encodings of all opcodes. Each name contains the opcode value without operands.
 var (
 	Opcode00E0 = OpcodeInfo{
 		Value: 0x00E0,
