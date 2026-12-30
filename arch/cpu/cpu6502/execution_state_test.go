@@ -8,9 +8,9 @@ import (
 
 const (
 	executionTestPC     = 0x8000
-	executionTestVector = 0x9000
 	executionTestStore  = 0x0200
 	executionTestValue  = 0x31
+	executionTestVector = 0x9000
 )
 
 type executionRecorder struct {
@@ -35,6 +35,7 @@ func TestExecutionStateRoundTrip(t *testing.T) {
 	cpu.irqPolled = true
 	cpu.nmiSample = true
 	cpu.jammed = true
+	cpu.waiting = true
 	cpu.jamCycle = 2
 	cpu.stallCycles = 17
 	saved := cpu.SaveExecutionState()

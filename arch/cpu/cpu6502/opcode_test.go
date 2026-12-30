@@ -181,6 +181,7 @@ func TestInstructionRegistriesCoverOpcodeTables(t *testing.T) {
 	tables := map[string][256]Opcode{
 		"NMOS":     Opcodes,
 		"65C02":    Opcodes65C02,
+		"Rockwell": OpcodesRockwell65C02,
 		"Synertek": OpcodesSynertek65C02,
 	}
 	for name, table := range tables {

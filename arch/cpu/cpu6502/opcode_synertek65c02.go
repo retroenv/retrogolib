@@ -4,16 +4,36 @@
 // include the Rockwell extensions (RMB/SMB/BBR/BBS). Those opcodes are treated
 // as NOPs of the same byte length: 2-byte for RMBx/SMBx, 3-byte for BBRx/BBSx.
 // These NOPs take 3 cycles when the high nibble of the opcode is even and
-// 4 cycles when it is odd. The NOP at 0xcb takes 2 cycles. The cycle counts
-// come from the SingleStepTests 65x02 corpus.
+// 4 cycles when it is odd. The cycle counts come from the SingleStepTests 65x02
+// corpus.
 
 package cpu6502
 
-// OpcodesSynertek65C02 is the opcode table for the Synertek 65C02 variant.
-// Identical to Opcodes65C02 except that the 32 Rockwell bit-manipulation
-// opcodes are replaced with size-matched NOPs.
-var OpcodesSynertek65C02 = func() [256]Opcode {
+// OpcodesRockwell65C02 is the opcode table for the Rockwell R65C02 variant.
+// Identical to Opcodes65C02 except that the WDC opcodes WAI (0xcb) and STP
+// (0xdb) are NOPs. The SingleStepTests 65x02 corpus gives 1 byte and 2 cycles
+// for the NOP at 0xcb, and 2 bytes and 4 cycles for the NOP at 0xdb.
+var OpcodesRockwell65C02 = func() [256]Opcode {
 	table := Opcodes65C02
+	table[0xcb] = Opcode{
+		Instruction: Nop65C02Inst,
+		Addressing:  ImpliedAddressing,
+		Timing:      2,
+	}
+	table[0xdb] = Opcode{
+		Instruction: Nop65C02Inst,
+		Addressing:  ImmediateAddressing,
+		Timing:      4,
+	}
+
+	return table
+}()
+
+// OpcodesSynertek65C02 is the opcode table for the Synertek 65C02 variant.
+// Identical to OpcodesRockwell65C02 except that the 32 Rockwell
+// bit-manipulation opcodes are replaced with size-matched NOPs.
+var OpcodesSynertek65C02 = func() [256]Opcode {
+	table := OpcodesRockwell65C02
 
 	// RMB0-7: opcodes 0x07, 0x17, 0x27, 0x37, 0x47, 0x57, 0x67, 0x77 (2-byte NOPs)
 	// SMB0-7: opcodes 0x87, 0x97, 0xa7, 0xb7, 0xc7, 0xd7, 0xe7, 0xf7 (2-byte NOPs)
@@ -41,8 +61,6 @@ var OpcodesSynertek65C02 = func() [256]Opcode {
 		table[opcode].Timing = 4
 		table[opcode+0x08].Timing = 4
 	}
-
-	table[0xcb].Timing = 2
 
 	return table
 }()

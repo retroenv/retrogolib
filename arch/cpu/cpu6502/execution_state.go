@@ -11,6 +11,7 @@ type ExecutionState struct {
 
 	JamCycle byte
 	Jammed   bool
+	Waiting  bool
 
 	IRQLine    bool
 	TriggerIRQ bool
@@ -41,6 +42,7 @@ func (c *CPU) SaveExecutionState() ExecutionState {
 
 		JamCycle: c.jamCycle,
 		Jammed:   c.jammed,
+		Waiting:  c.waiting,
 
 		IRQLine:    c.irqLine,
 		TriggerIRQ: c.triggerIrq,
@@ -84,6 +86,7 @@ func (c *CPU) RestoreExecutionState(s ExecutionState) error {
 
 	c.jamCycle = s.JamCycle
 	c.jammed = s.Jammed
+	c.waiting = s.Waiting
 
 	c.irqLine = s.IRQLine
 	c.triggerIrq = s.TriggerIRQ
@@ -105,6 +108,6 @@ func (c *CPU) RestoreExecutionState(s ExecutionState) error {
 	return nil
 }
 
-// Jammed reports whether KIL has stopped instruction execution.
+// Jammed reports whether KIL or STP has stopped instruction execution.
 // Call it from the execution goroutine or while execution is stopped.
 func (c *CPU) Jammed() bool { return c.jammed }

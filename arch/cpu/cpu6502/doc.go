@@ -95,6 +95,14 @@
 // advances the cycle count by one without fetching or executing an instruction.
 // Interrupt sampling waits until the stall ends.
 //
+// KIL on the NMOS variants and STP on the WDC 65C02 stop the CPU until Reset.
+// Each Step then advances the cycle count by one, and CheckInterrupts services
+// no interrupt. WAI on the WDC 65C02 stops the CPU until the IRQ or NMI input
+// is active. CheckInterrupts then services the interrupt. A masked IRQ ends the
+// wait without an interrupt sequence, and the next Step executes the
+// instruction after WAI. The Rockwell and Synertek variants execute the WAI and
+// STP opcodes as NOPs.
+//
 // These rules follow sections 3.4, 3.6, 3.10, and 3.15 and Table 3-1 of the
 // [W65C02S Datasheet].
 //

@@ -13,9 +13,11 @@ const (
 	PlyName = "ply"
 	RmbName = "rmb"
 	SmbName = "smb"
+	StpName = "stp"
 	StzName = "stz"
 	TrbName = "trb"
 	TsbName = "tsb"
+	WaiName = "wai"
 )
 
 // BraInst - Branch Always.
@@ -124,6 +126,25 @@ var StzInst = &Instruction{
 		AbsoluteXAddressing: {Opcode: 0x9e, Size: 3},
 	},
 	ParamFunc: stz,
+}
+
+// StpInst - Stop the Processor (WDC). The CPU stops until Reset.
+var StpInst = &Instruction{
+	Name: StpName,
+	Addressing: map[AddressingMode]OpcodeInfo{
+		ImpliedAddressing: {Opcode: 0xdb, Size: 1},
+	},
+	NoParamFunc: stp,
+}
+
+// WaiInst - Wait for Interrupt (WDC). The CPU waits until an IRQ or NMI input
+// is active.
+var WaiInst = &Instruction{
+	Name: WaiName,
+	Addressing: map[AddressingMode]OpcodeInfo{
+		ImpliedAddressing: {Opcode: 0xcb, Size: 1},
+	},
+	NoParamFunc: wai,
 }
 
 // TrbInst - Test and Reset Bits.

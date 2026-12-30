@@ -19,7 +19,7 @@ func TestParamFuncChecksParameters(t *testing.T) {
 	type invalidParam struct{}
 
 	instructions := set.New[*Instruction]()
-	for _, table := range [][256]Opcode{Opcodes, Opcodes65C02, OpcodesSynertek65C02} {
+	for _, table := range [][256]Opcode{Opcodes, Opcodes65C02, OpcodesRockwell65C02, OpcodesSynertek65C02} {
 		for _, op := range table {
 			if op.Instruction != nil && op.Instruction.ParamFunc != nil {
 				instructions.Add(op.Instruction)

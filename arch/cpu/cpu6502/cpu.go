@@ -8,15 +8,15 @@ import (
 )
 
 const (
+	// InitialStack is the stack pointer value after reset.
+	InitialStack = 0xFD
+
 	initialCycles = 7
 	initialFlags  = 0b0010_0100 // I and U flags are set after reset.
 
 	// decimalCorrectionCycles is the extra cycle the 65C02 takes to correct a
 	// decimal mode ADC or SBC result.
 	decimalCorrectionCycles = 1
-
-	// InitialStack is the stack pointer value after reset.
-	InitialStack = 0xFD
 )
 
 // State contains CPU registers and an interrupt summary for inspection.
@@ -55,7 +55,8 @@ type CPU struct {
 	// Bus-cycle execution
 	cycleActive bool // Bus-cycle execution is active inside an instruction or reset.
 	jamCycle    byte // Initial bus sequence after KIL.
-	jammed      bool // KIL stops instruction execution until reset.
+	jammed      bool // KIL or STP stops instruction execution until reset.
+	waiting     bool // WAI stops instruction execution until an IRQ or NMI input is active.
 
 	// Interrupt inputs
 	irqLine    bool // IRQ input level
@@ -190,9 +191,11 @@ func (c *CPU) Reset() {
 	c.irqRunning = false
 	c.nmiRunning = false
 
-	// Reset cycles
+	// Reset cycles and halt state
 	c.cycles = initialCycles
 	c.stallCycles = 0
+	c.jammed = false
+	c.waiting = false
 	c.branchTaken = false
 	c.TraceStep = TraceStep{}
 	c.executionPC = 0

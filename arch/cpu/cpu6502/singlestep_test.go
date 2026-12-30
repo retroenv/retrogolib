@@ -140,7 +140,9 @@ func ssVariantForDir(dir string) CPUVariant {
 		return VariantNES6502
 	case "synertek65c02":
 		return VariantSynertek65C02
-	case "rockwell65c02", "wdc65c02":
+	case "rockwell65c02":
+		return VariantRockwell65C02
+	case "wdc65c02":
 		return Variant65C02
 	default:
 		return VariantNMOS6502
@@ -226,13 +228,13 @@ func runSingleStepCase(t *testing.T, tc ss6502TestCase, variant CPUVariant, cycl
 	stepErr := cpu.Step()
 	assert.NoError(t, stepErr)
 	// KIL has no next instruction. The fixture records a finite halt interval.
-	for cpu.jammed && len(cycles.accesses) < len(tc.Cycles) {
+	for cpu.jammed && cpu.Cycles() < uint64(initialCycles+len(tc.Cycles)) {
 		assert.NoError(t, cpu.Step())
 	}
 	if cycleHook {
 		assert.Equal(t, tc.Cycles, cycles.accesses, tc.Name)
 	}
-	if ssCyclesComparable(mem.data[tc.Initial.PC], variant, cycleHook) {
+	if ssCyclesComparable(mem.data[tc.Initial.PC], variant) {
 		assert.Equal(t, uint64(initialCycles+len(tc.Cycles)), cpu.Cycles(), tc.Name)
 	}
 
@@ -241,19 +243,8 @@ func runSingleStepCase(t *testing.T, tc ss6502TestCase, variant CPUVariant, cycl
 
 // ssCyclesComparable reports if the corpus cycle count applies to the opcode.
 // For 65C02 opcode 0x5c the table uses the 8 cycles of the W65C02S datasheet.
-// Variant65C02 shares one table for WDC and Rockwell, so the 2 cycles that the
-// Rockwell corpus records for opcode 0xcb do not apply to it.
-// The corpus records a finite halt interval for KIL. Without a cycle hook, the
-// CPU does not halt, so that interval does not apply.
-func ssCyclesComparable(opcode uint8, variant CPUVariant, cycleHook bool) bool {
-	switch {
-	case variant < Variant65C02:
-		return cycleHook || Opcodes[opcode].Instruction != KilInst
-	case opcode == 0x5c:
-		return false
-	default:
-		return variant != Variant65C02 || opcode != 0xcb
-	}
+func ssCyclesComparable(opcode uint8, variant CPUVariant) bool {
+	return variant < Variant65C02 || opcode != 0x5c
 }
 
 // ssCycleRecorder records the address, data, and direction of each bus cycle.

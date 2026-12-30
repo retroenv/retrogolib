@@ -130,7 +130,11 @@ const (
 	Smb6ID
 	Smb7ID
 
-	OpcodeIDMax = Smb7ID
+	// WDC instructions, appended after the bit instructions.
+	Stp
+	Wai
+
+	OpcodeIDMax = Wai
 )
 
 // NameToOpcodeID maps a lowercase 6502 mnemonic to its OpcodeID for O(1) lookup.
@@ -239,6 +243,7 @@ var NameToOpcodeID = map[string]OpcodeID{
 	Smb7.Name: Smb7ID,
 	SreName:   Sre,
 	StaName:   Sta,
+	StpName:   Stp,
 	StxName:   Stx,
 	StyName:   Sty,
 	StzName:   Stz,
@@ -251,6 +256,7 @@ var NameToOpcodeID = map[string]OpcodeID{
 	TxaName:   Txa,
 	TxsName:   Txs,
 	TyaName:   Tya,
+	WaiName:   Wai,
 }
 
 // OpcodeIDToName maps an OpcodeID back to its lowercase mnemonic for display/debugging.
@@ -359,6 +365,7 @@ var OpcodeIDToName = [OpcodeIDMax + 1]string{
 	Smb7ID: Smb7.Name,
 	Sre:    SreName,
 	Sta:    StaName,
+	Stp:    StpName,
 	Stx:    StxName,
 	Sty:    StyName,
 	Stz:    StzName,
@@ -371,4 +378,5 @@ var OpcodeIDToName = [OpcodeIDMax + 1]string{
 	Txa:    TxaName,
 	Txs:    TxsName,
 	Tya:    TyaName,
+	Wai:    WaiName,
 }

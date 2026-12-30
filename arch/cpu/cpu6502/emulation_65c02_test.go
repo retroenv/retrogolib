@@ -702,3 +702,107 @@ func TestTraceIncludesNOPOperands65C02(t *testing.T) {
 		})
 	}
 }
+
+// wdcHaltSetup returns a WDC 65C02 that runs the program at 0x8000. The IRQ
+// and NMI handlers start at 0x9000.
+func wdcHaltSetup(t *testing.T, program ...byte) *CPU {
+	t.Helper()
+	memory, err := NewMemory(&testMemory{})
+	assert.NoError(t, err)
+	memory.WriteWord(ResetAddress, 0x8000)
+	memory.WriteWord(IrqAddress, testIrqAddress)
+	memory.WriteWord(NMIAddress, testIrqAddress)
+	for i, b := range program {
+		memory.Write(0x8000+uint16(i), b)
+	}
+
+	return newTestCPU(t, memory, WithVariant(Variant65C02))
+}
+
+func TestWAIWaitsForInterrupt(t *testing.T) {
+	t.Run("serviced IRQ", func(t *testing.T) {
+		cpu := wdcHaltSetup(t, 0xcb, 0xe8) // WAI, INX
+		cpu.Flags.I = 0
+		assert.NoError(t, cpu.Step())
+		assert.Equal(t, initialCycles+3, cpu.Cycles())
+
+		assert.NoError(t, cpu.Step())
+		assert.Equal(t, initialCycles+4, cpu.Cycles())
+		assert.Equal(t, uint16(0x8001), cpu.PC)
+
+		cpu.SetIRQ(true)
+		assert.True(t, cpu.CheckInterrupts())
+		assert.Equal(t, uint16(testIrqAddress), cpu.PC)
+		assert.Equal(t, uint16(0x8001), cpu.memory.ReadWord(StackBase+uint16(cpu.SP)+2))
+		assert.False(t, cpu.waiting)
+	})
+
+	t.Run("masked IRQ", func(t *testing.T) {
+		cpu := wdcHaltSetup(t, 0xcb, 0xe8) // WAI, INX
+		cpu.Flags.I = 1
+		assert.NoError(t, cpu.Step())
+
+		cpu.SetIRQ(true)
+		assert.False(t, cpu.CheckInterrupts())
+		assert.NoError(t, cpu.Step())
+		assert.Equal(t, uint8(1), cpu.X)
+		assert.Equal(t, uint16(0x8002), cpu.PC)
+	})
+
+	t.Run("NMI", func(t *testing.T) {
+		cpu := wdcHaltSetup(t, 0xcb) // WAI
+		assert.NoError(t, cpu.Step())
+
+		cpu.TriggerNMI()
+		assert.True(t, cpu.CheckInterrupts())
+		assert.Equal(t, uint16(testIrqAddress), cpu.PC)
+		assert.False(t, cpu.waiting)
+	})
+}
+
+func TestSTPStopsUntilReset(t *testing.T) {
+	cpu := wdcHaltSetup(t, 0xdb, 0xe8) // STP, INX
+	cpu.Flags.I = 0
+	assert.NoError(t, cpu.Step())
+	assert.Equal(t, initialCycles+3, cpu.Cycles())
+	assert.Equal(t, uint16(0x8001), cpu.PC)
+
+	cpu.SetIRQ(true)
+	cpu.TriggerNMI()
+	assert.False(t, cpu.CheckInterrupts())
+	assert.NoError(t, cpu.Step())
+	assert.Equal(t, initialCycles+4, cpu.Cycles())
+	assert.Equal(t, uint16(0x8001), cpu.PC)
+	assert.Equal(t, uint8(0), cpu.X)
+
+	cpu.Reset()
+	assert.NoError(t, cpu.Step())
+	assert.Equal(t, uint16(0x8001), cpu.PC)
+}
+
+// The Rockwell R65C02 has no WAI and STP. The opcodes are NOPs with the sizes
+// and cycle counts of the SingleStepTests 65x02 corpus.
+func TestRockwellWAIAndSTPAreNOPs(t *testing.T) {
+	tests := []struct {
+		cycles uint64
+		opcode byte
+		size   uint16
+	}{
+		{cycles: 2, opcode: 0xcb, size: 1},
+		{cycles: 4, opcode: 0xdb, size: 2},
+	}
+
+	for _, tt := range tests {
+		for _, variant := range []CPUVariant{VariantRockwell65C02, VariantSynertek65C02} {
+			mem := &ssSparseMemory{data: map[uint16]uint8{0x0000: tt.opcode}}
+			memory, err := NewMemory(mem)
+			assert.NoError(t, err)
+			cpu := newTestCPU(t, memory, WithVariant(variant))
+
+			assert.NoError(t, cpu.Step())
+			assert.Equal(t, tt.size, cpu.PC, "opcode 0x%02x", tt.opcode)
+			assert.Equal(t, initialCycles+tt.cycles, cpu.Cycles(), "opcode 0x%02x", tt.opcode)
+			assert.False(t, cpu.jammed || cpu.waiting)
+		}
+	}
+}

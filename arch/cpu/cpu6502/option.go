@@ -8,19 +8,21 @@ const (
 	VariantNES6502                         // NES 2A03/2A07: NMOS 6502 with decimal mode disabled
 	Variant6507                            // MOS 6507: 6502 with 13-bit address bus, no IRQ/NMI pins (Atari 2600)
 	Variant6510                            // MOS 6510: 6502 with built-in 6-bit I/O port at $0000-$0001 (Commodore 64)
-	Variant65C02                           // WDC 65C02 (base), includes Rockwell extensions (RMB/SMB/BBR/BBS)
+	Variant65C02                           // WDC W65C02S: Rockwell extensions (RMB/SMB/BBR/BBS) plus WAI and STP
 	VariantSynertek65C02                   // Synertek 65C02: 65C02 without Rockwell bit-manipulation extensions
+	VariantRockwell65C02                   // Rockwell R65C02: Rockwell extensions, WAI and STP opcodes are NOPs
 )
 
 // PreExecutionHook is called after instruction decoding and before execution.
 type PreExecutionHook func(cpu *CPU, ins *Instruction, params ...any)
 
 type options struct {
-	variant          CPUVariant
-	tracing          bool
-	preExecutionHook PreExecutionHook
 	cycleHook        CycleHook
+	preExecutionHook PreExecutionHook
 	stackEventHook   StackEventHook // receives stack pushes and pulls during execution
+
+	tracing bool
+	variant CPUVariant
 }
 
 // Option configures a CPU constructor option.

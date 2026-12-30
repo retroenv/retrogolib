@@ -226,7 +226,7 @@ var Opcodes65C02 = [256]Opcode{
 	{Instruction: InyInst, Addressing: ImpliedAddressing, Timing: 2},                              // 0xc8
 	{Instruction: Cmp65C02Inst, Addressing: ImmediateAddressing, Timing: 2},                       // 0xc9
 	{Instruction: DexInst, Addressing: ImpliedAddressing, Timing: 2},                              // 0xca
-	{Instruction: Nop65C02Inst, Addressing: ImpliedAddressing, Timing: 1},                         // 0xcb - NOP (was AXS)
+	{Instruction: WaiInst, Addressing: ImpliedAddressing, Timing: 3},                              // 0xcb - WAI (WDC)
 	{Instruction: CpyInst, Addressing: AbsoluteAddressing, Timing: 4},                             // 0xcc
 	{Instruction: Cmp65C02Inst, Addressing: AbsoluteAddressing, Timing: 4},                        // 0xcd
 	{Instruction: Dec65C02Inst, Addressing: AbsoluteAddressing, Timing: 6},                        // 0xce
@@ -242,7 +242,7 @@ var Opcodes65C02 = [256]Opcode{
 	{Instruction: CldInst, Addressing: ImpliedAddressing, Timing: 2},                              // 0xd8
 	{Instruction: Cmp65C02Inst, Addressing: AbsoluteYAddressing, Timing: 4, PageCrossCycle: true}, // 0xd9
 	{Instruction: PhxInst, Addressing: ImpliedAddressing, Timing: 3},                              // 0xda - PHX
-	{Instruction: Nop65C02Inst, Addressing: ImmediateAddressing, Timing: 4},                       // 0xdb - NOP imm (STP on WDC)
+	{Instruction: StpInst, Addressing: ImpliedAddressing, Timing: 3},                              // 0xdb - STP (WDC)
 	{Instruction: Nop65C02Inst, Addressing: AbsoluteAddressing, Timing: 4},                        // 0xdc - NOP abs
 	{Instruction: Cmp65C02Inst, Addressing: AbsoluteXAddressing, Timing: 4, PageCrossCycle: true}, // 0xdd
 	{Instruction: Dec65C02Inst, Addressing: AbsoluteXAddressing, Timing: 7},                       // 0xde

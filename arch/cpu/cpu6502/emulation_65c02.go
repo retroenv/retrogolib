@@ -113,6 +113,18 @@ func stz(c *CPU, params ...any) error {
 	return c.memory.WriteAddressModes(0, params...)
 }
 
+// stp - Stop the Processor. Only Reset starts the CPU again.
+func stp(c *CPU) error {
+	c.jammed = true
+	return nil
+}
+
+// wai - Wait for Interrupt.
+func wai(c *CPU) error {
+	c.waiting = true
+	return nil
+}
+
 // trb - Test and Reset Bits.
 // AND A with memory to set Z flag, then clear bits in memory where A has 1s.
 func trb(c *CPU, params ...any) error {

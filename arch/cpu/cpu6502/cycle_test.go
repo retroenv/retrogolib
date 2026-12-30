@@ -365,3 +365,42 @@ func TestBusCycleResetKinds(t *testing.T) {
 		BusCycleVector, BusCycleVector,
 	}, kinds)
 }
+
+// A second Step after KIL consumes one cycle and keeps PC, in the
+// instruction mode and in the bus-cycle mode.
+func TestKILHaltsInBothModes(t *testing.T) {
+	tests := map[string][]Option{
+		"instruction": nil,
+		"bus cycle": {WithCycleHook(func(BusCycle) bool {
+			return false
+		})},
+	}
+
+	for name, options := range tests {
+		t.Run(name, func(t *testing.T) {
+			mem := &ssSparseMemory{data: map[uint16]byte{
+				0x8000:           0x02, // KIL
+				0x8001:           0xe8, // INX
+				ResetAddress + 1: 0x80,
+			}}
+			memory, err := NewMemory(mem)
+			assert.NoError(t, err)
+			cpu := newTestCPU(t, memory, options...)
+
+			assert.NoError(t, cpu.Step())
+			assert.Equal(t, uint16(0x8001), cpu.PC)
+			cycles := cpu.Cycles()
+
+			cpu.TriggerNMI()
+			assert.NoError(t, cpu.Step())
+			assert.False(t, cpu.CheckInterrupts())
+			assert.Equal(t, uint16(0x8001), cpu.PC)
+			assert.Equal(t, cycles+1, cpu.Cycles())
+			assert.Equal(t, uint8(0), cpu.X)
+
+			cpu.Reset()
+			assert.NoError(t, cpu.Step())
+			assert.Equal(t, uint16(0x8001), cpu.PC)
+		})
+	}
+}

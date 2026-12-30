@@ -106,6 +106,7 @@ var Instructions = map[string]*Instruction{
 	Smb7.Name: Smb7,
 	SreName:   SreInst,
 	StaName:   StaInst,
+	StpName:   StpInst,
 	StxName:   StxInst,
 	StyName:   StyInst,
 	StzName:   StzInst,
@@ -118,6 +119,7 @@ var Instructions = map[string]*Instruction{
 	TxaName:   TxaInst,
 	TxsName:   TxsInst,
 	TyaName:   TyaInst,
+	WaiName:   WaiInst,
 }
 
 // InstructionsByID maps OpcodeID to an instruction for constant-time lookup.
@@ -227,6 +229,7 @@ var InstructionsByID = [OpcodeIDMax + 1]*Instruction{
 	Smb7ID: Smb7,
 	Sre:    SreInst,
 	Sta:    StaInst,
+	Stp:    StpInst,
 	Stx:    StxInst,
 	Sty:    StyInst,
 	Stz:    StzInst,
@@ -239,6 +242,7 @@ var InstructionsByID = [OpcodeIDMax + 1]*Instruction{
 	Txa:    TxaInst,
 	Txs:    TxsInst,
 	Tya:    TyaInst,
+	Wai:    WaiInst,
 }
 
 // InstructionsForVariant returns the mnemonic registry exposed by one CPU
@@ -252,6 +256,8 @@ func InstructionsForVariant(variant CPUVariant) map[string]*Instruction {
 		table = &Opcodes
 	case Variant65C02:
 		table = &Opcodes65C02
+	case VariantRockwell65C02:
+		table = &OpcodesRockwell65C02
 	case VariantSynertek65C02:
 		table = &OpcodesSynertek65C02
 	default:

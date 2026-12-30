@@ -24,6 +24,10 @@ type TraceStep struct {
 
 // Step consumes one stall cycle or executes the next instruction. It does not
 // service interrupts; call CheckInterrupts at an instruction boundary.
+//
+// After KIL or STP, each Step consumes one cycle until Reset. After WAI, each
+// Step consumes one cycle until an IRQ or NMI input is active. A masked IRQ
+// ends the wait, and Step then executes the next instruction.
 func (c *CPU) Step() error {
 	if c.opts.cycleHook != nil {
 		return c.stepCycles()
@@ -32,7 +36,7 @@ func (c *CPU) Step() error {
 }
 
 func (c *CPU) stepInstruction() error {
-	if c.consumeStallCycle() {
+	if c.jammed || c.consumeStallCycle() || c.waitForInterrupt() {
 		c.cycles++
 		return nil
 	}
@@ -122,6 +126,8 @@ func (c *CPU) decodeNextInstruction() (Opcode, error) {
 	switch {
 	case c.opts.variant == VariantSynertek65C02:
 		opcode = OpcodesSynertek65C02[b]
+	case c.opts.variant == VariantRockwell65C02:
+		opcode = OpcodesRockwell65C02[b]
 	case c.opts.variant >= Variant65C02:
 		opcode = Opcodes65C02[b]
 	default:

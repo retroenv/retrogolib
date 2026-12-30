@@ -77,6 +77,22 @@ func (c *CPU) pendingInterrupts() (nmi, irq bool) {
 	return c.triggerNmi, (c.triggerIrq || c.irqLine) && c.Flags.I == 0
 }
 
+// waitForInterrupt reports whether the CPU waits after WAI. An active IRQ or
+// NMI input ends the wait, also when the I flag masks the IRQ.
+func (c *CPU) waitForInterrupt() bool {
+	if !c.waiting {
+		return false
+	}
+
+	c.mu.RLock()
+	wake := c.triggerNmi || c.triggerIrq || c.irqLine
+	c.mu.RUnlock()
+
+	c.waiting = !wake
+
+	return c.waiting
+}
+
 func (c *CPU) nmi() {
 	c.mu.Lock()
 	c.triggerNmi = false
@@ -100,6 +116,7 @@ func (c *CPU) executeInterrupt(vectorAddress uint16) {
 }
 
 func (c *CPU) executeInterruptFrom(vectorAddress uint16, source InterruptSource) {
+	c.waiting = false
 	if c.opts.cycleHook != nil && c.opts.variant < Variant65C02 {
 		c.interruptCycles(vectorAddress, source)
 		return

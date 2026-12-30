@@ -464,9 +464,10 @@ func nop(_ *CPU) error {
 	return nil
 }
 
-// kil - KIL/JAM: halt the CPU. On real hardware this freezes the processor;
-// the test-visible effect is PC advancing by 1 (past the opcode byte only).
-func kil(_ *CPU) error {
+// kil - KIL/JAM: halt the CPU. PC advances past the opcode byte, and only
+// Reset starts the CPU again.
+func kil(c *CPU) error {
+	c.jammed = true
 	return nil
 }
 
